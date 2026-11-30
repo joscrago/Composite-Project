@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LayupLab — composite laminate analysis</title>
+<meta name="description" content="Classical Laminate Theory, thermal residual stress, ply failure criteria and progressive (cascade) failure in the browser.">
+<style>/*__STYLES__*/</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true">
+      <path d="M2 14 L13 19 L24 14 L13 9 Z" fill="#6a4ce2" opacity=".9"/>
+      <path d="M2 10 L13 15 L24 10 L13 5 Z" fill="#f47230" opacity=".9"/>
+      <path d="M2 6 L13 11 L24 6 L13 1 Z" fill="#257de0"/>
+    </svg>
+    <h1>LayupLab</h1><span class="sep"></span><p>Composite laminate analysis</p>
+  </div>
+  <div class="tb-group">
+    <label class="tb-label" for="example">Example</label>
+    <select id="example" class="select" aria-label="Load an example laminate"></select>
+  </div>
+  <div class="tb-group" role="group" aria-label="Units">
+    <div class="seg" id="units"><button data-u="SI" aria-pressed="true">SI</button><button data-u="US" aria-pressed="false">US</button></div>
+  </div>
+  <div class="tb-group">
+    <button class="btn" id="copy-link" title="Copy a link that reopens this exact analysis">Copy link</button>
+    <div class="menu" id="export-menu">
+      <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export</button>
+      <div class="menu-list" role="menu">
+        <button role="menuitem" data-export="json">Results (JSON)<small>Everything computed, internal SI units</small></button>
+        <button role="menuitem" data-export="csv">Ply stresses (CSV)<small>Top, mid and bottom of every ply</small></button>
+        <button role="menuitem" data-export="print">Print or save as PDF<small>All tabs on one report</small></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="sidebar" aria-label="Inputs">
+    <section class="group">
+      <h2><label for="layup">Stacking sequence</label><span class="aux">ply 1 is on top</span></h2>
+      <input id="layup" class="layup-input" autocomplete="off" spellcheck="false" value="[0/±45/90]s" aria-describedby="layup-status">
+      <div id="layup-status" class="expanded" aria-live="polite"></div>
+      <div class="chips" id="ply-chips" aria-label="Add plies"></div>
+      <div class="row-actions">
+        <label class="check"><input type="checkbox" id="sym"> Symmetric (s)</label>
+        <button class="link-btn" id="undo-ply">Remove last ply</button>
+        <button class="link-btn" id="clear-plies">Clear</button>
+      </div>
+      <p class="hint">Write it the way you would on paper: <b>±45</b>, subscripts like <b>0_2</b> or <b>0₂</b>, groups <b>(0/90)_2</b>, <b>2s</b>, and <b>90bar</b> for a single mid-plane ply.</p>
+    </section>
+
+    <section class="group">
+      <h2><label for="material">Ply material</label></h2>
+      <select id="material" class="select" style="width:100%"></select>
+      <div class="mat-source" id="mat-source"></div>
+      <details class="props" id="mat-details">
+        <summary>Edit ply properties</summary>
+        <div class="fields" id="mat-fields"></div>
+        <div class="row-actions"><button class="link-btn" id="mat-reset">Reset to library values</button></div>
+      </details>
+    </section>
+
+    <section class="group">
+      <h2>Applied loads <span class="aux" id="load-units"></span></h2>
+      <div class="fields" id="load-fields"></div>
+      <p class="hint">Force and moment resultants per unit width. The failure analysis scales these together along one load path.</p>
+    </section>
+
+    <section class="group">
+      <h2>Environment</h2>
+      <div class="fields two" id="env-fields"></div>
+      <p class="hint" id="dt-readout"></p>
+    </section>
+
+    <section class="group">
+      <h2><label for="criterion">Failure analysis</label></h2>
+      <div class="fields two">
+        <div class="field full"><label for="criterion">Failure criterion</label><select id="criterion"></select></div>
+        <div class="field"><label for="degradation">Failed-ply stiffness</label>
+          <select id="degradation">
+            <option value="0.000001">Total discount</option>
+            <option value="0.01">1% retained</option>
+            <option value="0.1">10% retained</option>
+            <option value="0.3">30% retained</option>
+          </select></div>
+        <div class="field"><label for="f12">Tsai–Wu f₁₂*</label><input id="f12" type="number" step="0.1" value="-0.5"></div>
+      </div>
+      <p class="hint" id="crit-hint"></p>
+    </section>
+  </aside>
+
+  <main class="main" id="main">
+    <div id="banner"></div>
+    <section class="hero" aria-label="Laminate and failure sequence">
+      <div class="stack-wrap" id="stack"></div>
+      <div class="hero-side">
+        <p class="hero-title">Load factor on the applied loads</p>
+        <div>
+          <p class="readout" id="readout">R = 1.00</p>
+          <p class="readout-load" id="readout-load"></p>
+        </div>
+        <p class="narrative" id="narrative" aria-live="polite"></p>
+        <ol class="mini-events" id="mini-events" aria-label="Failure events"></ol>
+        <div class="legend-dark" id="state-legend"></div>
+        <div class="scrub">
+          <div class="scrub-head">
+            <button class="play" id="play"><svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0 L10 6 L0 12 Z" fill="currentColor"/></svg><span>Replay failure sequence</span></button>
+            <button class="link-btn" id="to-applied" style="color:#9cc7ff">Back to applied load</button>
+          </div>
+          <div class="scrub-ticks" id="scrub-ticks" aria-hidden="true"></div>
+          <input type="range" class="scrubber" id="scrubber" min="0" max="1000" step="1" value="0" aria-label="Load factor">
+          <div class="scrub-scale"><span>0</span><span class="scrub-labels" id="scrub-labels"></span><span id="scrub-max"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="figures" id="figures" aria-label="Key results"></section>
+
+    <nav class="tabs" role="tablist" aria-label="Result views">
+      <button class="tab" role="tab" data-tab="sequence" aria-selected="true">Failure sequence</button>
+      <button class="tab" role="tab" data-tab="stresses" aria-selected="false">Ply stresses</button>
+      <button class="tab" role="tab" data-tab="properties" aria-selected="false">Properties</button>
+      <button class="tab" role="tab" data-tab="criteria" aria-selected="false">Criteria</button>
+      <button class="tab" role="tab" data-tab="envelope" aria-selected="false">Envelope</button>
+      <button class="tab" role="tab" data-tab="interlaminar" aria-selected="false">Interlaminar</button>
+      <button class="tab" role="tab" data-tab="design" aria-selected="false">Design checks</button>
+    </nav>
+    <section class="panel" id="panel-sequence" role="tabpanel"></section>
+    <section class="panel" id="panel-stresses" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-properties" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-criteria" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-envelope" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-interlaminar" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-design" role="tabpanel" hidden></section>
+    <p class="footnote">Classical Laminate Theory (plane stress per ply, perfect bonding) with linear hygrothermal residual stress and ply-discount progressive failure.
+      Library materials are typical published values for coursework and preliminary design, not design allowables. LayupLab v0.2.</p>
+  </main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>/*__ENGINE__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

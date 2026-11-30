@@ -1,0 +1,9 @@
+{
+  "title": "[±22.5/0₂]s E-glass/epoxy plate in bending (US units)",
+  "layup": "[±22.5/0_2]s",
+  "material": "E-glass/epoxy",
+  "Mx": 25, "My": 0, "Mxy": 0,
+  "dT": -200,
+  "criterion": "hashin",
+  "units": "US"
+}

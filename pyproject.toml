@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "layuplab"
+version = "0.2.0"
+description = "Composite laminate analysis: Classical Laminate Theory, hygrothermal residual stress, ply failure criteria and progressive (cascade) failure"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["numpy>=1.23", "matplotlib>=3.6"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+layuplab = "layuplab.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["layuplab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

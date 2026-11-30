@@ -1,0 +1,9 @@
+{
+  "title": "IM7/8552 skin [0/±30/±60/90]s: axial + shear, Tsai-Wu",
+  "layup": "[0/±30/±60/90]s",
+  "material": "IM7/8552",
+  "Nx": 200, "Nxy": 60,
+  "dT": -160,
+  "criterion": "tsai_wu",
+  "units": "SI"
+}

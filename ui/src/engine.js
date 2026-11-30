@@ -1,0 +1,647 @@
+/*
+ * LayupLab browser engine — a dependency-free JavaScript port of the Python reference
+ * implementation (layuplab/*.py). Cross-validated against Python by ui/validate_engine.js.
+ *
+ * Units: MPa, mm, N/mm, N*mm/mm, degC.  Engineering shear strain.  Ply 1 at z = -h/2 (top).
+ */
+(function (root) {
+  "use strict";
+
+  // ------------------------------------------------------------------ linear algebra
+  function zeros(n, m) { const a = []; for (let i = 0; i < n; i++) a.push(new Array(m).fill(0)); return a; }
+  function inv(M) {
+    const n = M.length, A = M.map((r, i) => r.concat(Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))));
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-300) throw new Error("singular matrix");
+      [A[c], A[p]] = [A[p], A[c]];
+      const d = A[c][c];
+      for (let j = 0; j < 2 * n; j++) A[c][j] /= d;
+      for (let r = 0; r < n; r++) if (r !== c) {
+        const f = A[r][c]; if (f === 0) continue;
+        for (let j = 0; j < 2 * n; j++) A[r][j] -= f * A[c][j];
+      }
+    }
+    return A.map(r => r.slice(n));
+  }
+  function mul(A, B) {
+    const n = A.length, m = B[0].length, k = B.length, C = zeros(n, m);
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { let s = 0; for (let t = 0; t < k; t++) s += A[i][t] * B[t][j]; C[i][j] = s; }
+    return C;
+  }
+  function mv(A, v) { return A.map(r => r.reduce((s, a, j) => s + a * v[j], 0)); }
+  const add = (a, b) => a.map((x, i) => x + b[i]);
+  const sub = (a, b) => a.map((x, i) => x - b[i]);
+  const scl = (a, s) => a.map(x => x * s);
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  const maxAbs = a => a.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+
+  // ------------------------------------------------------------------ materials
+  const GPa = 1000, u = 1e-6;
+  const LIBRARY = {
+    "T300/5208": { name: "T300/5208 carbon/epoxy", E1: 181 * GPa, E2: 10.3 * GPa, G12: 7.17 * GPa, nu12: 0.28,
+      Xt: 1500, Xc: 1500, Yt: 40, Yc: 246, S: 68, alpha1: 0.02 * u, alpha2: 22.5 * u, beta1: 0, beta2: 0.6,
+      t_ply: 0.125, density: 1.6, Vf: 0.70, source: "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1" },
+    "AS/3501": { name: "AS/3501 carbon/epoxy", E1: 138 * GPa, E2: 8.96 * GPa, G12: 7.1 * GPa, nu12: 0.30,
+      Xt: 1447, Xc: 1447, Yt: 51.7, Yc: 206, S: 93, alpha1: -0.3 * u, alpha2: 28.1 * u, beta1: 0, beta2: 0,
+      t_ply: 0.125, density: 1.6, Vf: 0.66, source: "Tsai & Hahn (1980)" },
+    "IM7/8552": { name: "IM7/8552 carbon/epoxy (UD tape)", E1: 171.42 * GPa, E2: 9.08 * GPa, G12: 5.29 * GPa, nu12: 0.32,
+      Xt: 2323.5, Xc: 1200.1, Yt: 62.3, Yc: 199.8, S: 92.3, alpha1: -5.5 * u, alpha2: 25.8 * u, beta1: 0, beta2: 0,
+      t_ply: 0.131, density: 1.57, Vf: 0.57, source: "Camanho et al. (2007) typical values; cross-check against NCAMP CAM-RP-2009-015" },
+    "E-glass/epoxy": { name: "E-glass/epoxy (Scotchply 1002)", E1: 38.6 * GPa, E2: 8.27 * GPa, G12: 4.14 * GPa, nu12: 0.26,
+      Xt: 1062, Xc: 610, Yt: 31, Yc: 118, S: 72, alpha1: 8.6 * u, alpha2: 22.1 * u, beta1: 0, beta2: 0.6,
+      t_ply: 0.125, density: 1.8, Vf: 0.45, source: "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1" },
+    "Kevlar49/epoxy": { name: "Kevlar 49/epoxy", E1: 76 * GPa, E2: 5.5 * GPa, G12: 2.3 * GPa, nu12: 0.34,
+      Xt: 1400, Xc: 235, Yt: 12, Yc: 53, S: 34, alpha1: -4.0 * u, alpha2: 79.0 * u, beta1: 0, beta2: 0,
+      t_ply: 0.125, density: 1.38, Vf: 0.60, source: "Tsai & Hahn (1980)" },
+  };
+  const nu21 = m => m.nu12 * m.E2 / m.E1;
+  function Qmat(m) {
+    const d = 1 - m.nu12 * nu21(m);
+    return [[m.E1 / d, m.nu12 * m.E2 / d, 0], [m.nu12 * m.E2 / d, m.E2 / d, 0], [0, 0, m.G12]];
+  }
+  function strainAllowables(m) {
+    return { e1t: m.e1t ?? m.Xt / m.E1, e1c: m.e1c ?? m.Xc / m.E1, e2t: m.e2t ?? m.Yt / m.E2,
+             e2c: m.e2c ?? m.Yc / m.E2, g12u: m.g12u ?? m.S / m.G12 };
+  }
+  const STransverse = m => (m.S23 != null ? m.S23 : 0.5 * m.Yc);
+  function degraded(m, matrix, fiber, f) {
+    if (!matrix && !fiber) return m;
+    const d = Object.assign({}, m, { E2: m.E2 * f, G12: m.G12 * f, nu12: m.nu12 * f });
+    if (fiber) d.E1 = m.E1 * f;
+    return d;
+  }
+
+  // ------------------------------------------------------------------ layup parser
+  class LayupError extends Error {}
+  const SUBS = "₀₁₂₃₄₅₆₇₈₉";
+  function normalize(text) {
+    let s = text.trim().replace(/[₀₁₂₃₄₅₆₇₈₉]+/g, m => "_" + m);
+    s = s.replace(/[₀₁₂₃₄₅₆₇₈₉ₛ]/g, c => (c === "ₛ" ? "s" : String(SUBS.indexOf(c))));
+    s = s.replace(/\s+/g, "").replace(/°/g, "").replace(/−/g, "-");
+    s = s.split("+/-").join("±").split("-/+").join("∓").split("+-").join("±").split("-+").join("∓");
+    s = s.replace(/\{/g, "(").replace(/\}/g, ")");
+    s = s.replace(/[\d.̅]*̅[\d.̅]*/g, m => m.replace(/̅/g, "") + "bar");
+    return s;
+  }
+  class Parser {
+    constructor(s) { this.s = s; this.i = 0; }
+    peek() { return this.i < this.s.length ? this.s[this.i] : ""; }
+    eat(c) { if (this.peek() !== c) throw new LayupError(`Expected '${c}' at position ${this.i + 1}`); this.i++; }
+    number() {
+      const m = /^(\d+(\.\d+)?|\.\d+)/.exec(this.s.slice(this.i));
+      if (!m) throw new LayupError(`Expected a ply angle at position ${this.i + 1}`);
+      this.i += m[0].length; return parseFloat(m[0]);
+    }
+    count(allowBare) {
+      if (this.peek() === "_") {
+        if (this.s.slice(this.i, this.i + 4).toLowerCase() === "_bar") return 1;
+        this.i++;
+        const m = /^\d+/.exec(this.s.slice(this.i));
+        if (!m) throw new LayupError(`Expected a repeat count after '_' at position ${this.i + 1}`);
+        this.i += m[0].length; return parseInt(m[0], 10);
+      }
+      if (allowBare) { const m = /^\d+/.exec(this.s.slice(this.i)); if (m) { this.i += m[0].length; return parseInt(m[0], 10); } }
+      return 1;
+    }
+    bar() {
+      if (this.s.slice(this.i, this.i + 4).toLowerCase() === "_bar") { this.i += 4; return true; }
+      if (this.s.slice(this.i, this.i + 3).toLowerCase() === "bar") { this.i += 3; return true; }
+      return false;
+    }
+    seq() { let out = this.item(); while (this.peek() === "/" || this.peek() === ",") { this.i++; out = out.concat(this.item()); } return out; }
+    item() {
+      if (this.peek() === "(") {
+        this.i++; const inner = this.seq(); this.eat(")"); const n = this.count(true);
+        if (inner.some(p => p[1])) throw new LayupError("A mid-plane (bar) ply cannot be inside a repeated group");
+        let out = []; for (let k = 0; k < n; k++) out = out.concat(inner); return out;
+      }
+      return this.ply();
+    }
+    ply() {
+      let sign = "+";
+      if ("+-±∓".includes(this.peek()) && this.peek() !== "") { sign = this.peek(); this.i++; }
+      const a = this.number();
+      let isBar = this.bar();
+      const n = this.count(false);
+      if (this.bar()) isBar = true;
+      const unit = sign === "±" ? [a, -a] : sign === "∓" ? [-a, a] : sign === "-" ? [-a] : [a];
+      if (isBar && (unit.length !== 1 || n !== 1)) throw new LayupError("Only a single ply can carry the mid-plane bar");
+      let out = []; for (let k = 0; k < n; k++) out = out.concat(unit.map(x => [x, isBar])); return out;
+    }
+  }
+  function wrap(a) { a = ((a + 90) % 180 + 180) % 180 - 90; if (a === -90) a = 90; return a === 0 ? 0 : a; }
+  function parseLayup(text) {
+    if (Array.isArray(text)) return text.map(Number);
+    const s = normalize(String(text));
+    if (!s) throw new LayupError("Enter a stacking sequence, for example [0/±45/90]s");
+    const p = new Parser(s);
+    if (s[0] !== "[") {
+      const plies = p.seq();
+      if (p.i !== s.length) throw new LayupError(`Unexpected '${s.slice(p.i)}'`);
+      if (plies.some(q => q[1])) throw new LayupError("A mid-plane bar needs symmetric notation, e.g. [0/45/90bar]s");
+      return plies.map(q => wrap(q[0]));
+    }
+    p.eat("[");
+    const plies = p.seq();
+    if (p.peek() !== "]") throw new LayupError(p.peek() ? `Unexpected '${p.peek()}' at position ${p.i + 1}` : "Missing closing ']'");
+    p.i++;
+    const rest = s.slice(p.i);
+    const m = /^_?(\d*)([sS]?)(\d*)([tT]?)$/.exec(rest);
+    if (!m) throw new LayupError(`Could not read the suffix '${rest}'`);
+    const nb = m[1] ? parseInt(m[1], 10) : 1, sym = !!m[2], na = m[3] ? parseInt(m[3], 10) : 1;
+    const bars = plies.map((q, k) => (q[1] ? k : -1)).filter(k => k >= 0);
+    if (bars.length) {
+      if (!sym) throw new LayupError("A mid-plane bar ply needs an 's' (symmetric) suffix");
+      if (bars.length > 1 || bars[0] !== plies.length - 1) throw new LayupError("The bar (mid-plane) ply must be the last ply inside the brackets");
+      if (nb !== 1 || na !== 1) throw new LayupError("Repeat counts cannot be combined with a mid-plane bar ply");
+    }
+    const ang = plies.map(q => q[0]);
+    let full;
+    if (bars.length) { const half = ang.slice(0, -1); full = half.concat([ang[ang.length - 1]], half.slice().reverse()); }
+    else {
+      full = []; for (let k = 0; k < nb; k++) full = full.concat(ang);
+      if (sym) full = full.concat(full.slice().reverse());
+      let f2 = []; for (let k = 0; k < na; k++) f2 = f2.concat(full); full = f2;
+    }
+    if (full.length > 400) throw new LayupError("More than 400 plies — check the repeat counts");
+    return full.map(wrap);
+  }
+  const fmtAngle = a => (Number.isInteger(a) ? String(a) : String(+a.toFixed(4)));
+  const formatLayup = angles => angles.map(fmtAngle).join("/");
+
+  // ------------------------------------------------------------------ transforms
+  function Tsig(t) { const r = t * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    return [[c * c, s * s, 2 * c * s], [s * s, c * c, -2 * c * s], [-c * s, c * s, c * c - s * s]]; }
+  function Teps(t) { const r = t * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    return [[c * c, s * s, c * s], [s * s, c * c, -c * s], [-2 * c * s, 2 * c * s, c * c - s * s]]; }
+
+  function makePly(angle, mat, thickness) {
+    const Ts = Tsig(angle), Te = Teps(angle), Q = Qmat(mat), Tsi = inv(Ts), Tei = inv(Te);
+    return { angle, mat, t: thickness, Ts, Te, Q, Qbar: mul(Tsi, mul(Q, Te)),
+             axy: mv(Tei, [mat.alpha1, mat.alpha2, 0]), bxy: mv(Tei, [mat.beta1 || 0, mat.beta2 || 0, 0]) };
+  }
+
+  // ------------------------------------------------------------------ laminate
+  function laminate(plies, notation) {
+    const n = plies.length; if (!n) throw new LayupError("The laminate needs at least one ply");
+    const h = plies.reduce((s, p) => s + p.t, 0);
+    const z = [-h / 2]; plies.forEach(p => z.push(z[z.length - 1] + p.t));
+    const A = zeros(3, 3), B = zeros(3, 3), D = zeros(3, 3);
+    plies.forEach((p, k) => {
+      const z0 = z[k], z1 = z[k + 1];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+        A[i][j] += p.Qbar[i][j] * (z1 - z0);
+        B[i][j] += p.Qbar[i][j] * (z1 * z1 - z0 * z0) / 2;
+        D[i][j] += p.Qbar[i][j] * (z1 ** 3 - z0 ** 3) / 3;
+      }
+    });
+    const sA = Math.max(...A.flat().map(Math.abs));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (Math.abs(B[i][j]) < 1e-12 * sA * h) B[i][j] = 0;
+    const ABD = [0, 1, 2].map(i => A[i].concat(B[i])).concat([0, 1, 2].map(i => B[i].concat(D[i])));
+    return { plies, notation: notation || `[${formatLayup(plies.map(p => p.angle))}]`, h, z, A, B, D, ABD, abd: inv(ABD) };
+  }
+  function fromNotation(notation, mat, tPly) {
+    const angles = parseLayup(notation);
+    const t = tPly != null ? tPly : mat.t_ply;
+    const cache = {};
+    const plies = angles.map(a => (cache[a] = cache[a] || makePly(a, mat, t)));
+    return laminate(plies, typeof notation === "string" ? notation : null);
+  }
+  function freeStrainResultants(lam, dT, dC) {
+    const NT = [0, 0, 0], MT = [0, 0, 0];
+    lam.plies.forEach((p, k) => {
+      const ef = add(scl(p.axy, dT), scl(p.bxy, dC)), Qe = mv(p.Qbar, ef);
+      const z0 = lam.z[k], z1 = lam.z[k + 1];
+      for (let i = 0; i < 3; i++) { NT[i] += Qe[i] * (z1 - z0); MT[i] += Qe[i] * (z1 * z1 - z0 * z0) / 2; }
+    });
+    return [NT, MT];
+  }
+  function solve(lam, N = [0, 0, 0], M = [0, 0, 0], dT = 0, dC = 0) {
+    const [NT, MT] = freeStrainResultants(lam, dT, dC);
+    const sol = mv(lam.abd, add(N, NT).concat(add(M, MT)));
+    const eps0 = sol.slice(0, 3), kappa = sol.slice(3);
+    const plies = lam.plies.map((p, k) => {
+      const zs = [lam.z[k], 0.5 * (lam.z[k] + lam.z[k + 1]), lam.z[k + 1]];
+      const ef = add(scl(p.axy, dT), scl(p.bxy, dC));
+      const tot = zs.map(zi => add(eps0, scl(kappa, zi)));
+      const mech = tot.map(e => sub(e, ef));
+      const sxy = mech.map(e => mv(p.Qbar, e));
+      return { index: k + 1, angle: p.angle, z: zs, strain_xy: tot, mech_xy: mech, stress_xy: sxy,
+               strain_12: mech.map(e => mv(p.Te, e)), stress_12: sxy.map(s => mv(p.Ts, s)) };
+    });
+    return { N, M, dT, dC, eps0, kappa, NT, MT, plies };
+  }
+
+  // In-plane constants from [A]^-1 and flexural from [D]^-1 (course convention: B treated as zero)
+  function engineeringConstants(lam) {
+    const a = inv(lam.A), d = inv(lam.D), h = lam.h;
+    return { Ex: 1 / (h * a[0][0]), Ey: 1 / (h * a[1][1]), Gxy: 1 / (h * a[2][2]),
+      nuxy: -a[0][1] / a[0][0], nuyx: -a[0][1] / a[1][1], eta_xs: a[0][2] / a[0][0], eta_ys: a[1][2] / a[1][1],
+      Exf: 12 / (h ** 3 * d[0][0]), Eyf: 12 / (h ** 3 * d[1][1]), Gxyf: 12 / (h ** 3 * d[2][2]), nuxyf: -d[0][1] / d[0][0] };
+  }
+  function thermalExpansion(lam) {
+    const [NT, MT] = freeStrainResultants(lam, 1, 0), s = mv(lam.abd, NT.concat(MT));
+    return { alpha_x: s[0], alpha_y: s[1], alpha_xy: s[2], kappa_x: s[3], kappa_y: s[4], kappa_xy: s[5] };
+  }
+  function moistureExpansion(lam) {
+    const [NH, MH] = freeStrainResultants(lam, 0, 1), s = mv(lam.abd, NH.concat(MH));
+    return { beta_x: s[0], beta_y: s[1], beta_xy: s[2] };
+  }
+  function arealWeight(lam) {
+    let t = 0; for (const p of lam.plies) { if (p.mat.density == null) return null; t += p.mat.density * p.t * 1000; } return t;
+  }
+  function rotated(lam, phi) { return laminate(lam.plies.map(p => makePly(p.angle - phi, p.mat, p.t)), lam.notation); }
+  const angJump = (a, b) => Math.abs((((b - a) + 90) % 180 + 180) % 180 - 90);
+
+  function classify(lam, rtol = 1e-6) {
+    const { A, B, D } = lam;
+    const sA = Math.max(...A.flat().map(Math.abs)), sB = sA * lam.h, sD = Math.max(...D.flat().map(Math.abs));
+    const sym = Math.max(...B.flat().map(Math.abs)) <= rtol * sB;
+    const balanced = Math.abs(A[0][2]) <= rtol * sA && Math.abs(A[1][2]) <= rtol * sA;
+    const bendTwist = Math.max(Math.abs(D[0][2]), Math.abs(D[1][2])) > rtol * sD;
+    const qi = balanced && Math.abs(A[0][0] - A[1][1]) <= 1e-4 * sA && Math.abs(A[2][2] - (A[0][0] - A[0][1]) / 2) <= 1e-4 * sA;
+    const angs = new Set(lam.plies.map(p => Math.abs(p.angle)));
+    const crossPly = [...angs].every(a => a === 0 || a === 90);
+    const angleSet = new Set(lam.plies.map(p => p.angle));
+    const anglePly = angs.size === 1 && !crossPly;
+    const warnings = [];
+    if (!sym) warnings.push("Unsymmetric: B ≠ 0, so extension–bending coupling is present and the laminate will warp on cool-down from cure.");
+    if (!balanced) warnings.push("Unbalanced: A16/A26 ≠ 0, so in-plane extension–shear coupling is present.");
+    if (bendTwist) warnings.push("D16/D26 ≠ 0: bending–twisting coupling (normal for ±θ plies away from the mid-plane).");
+    // course taxonomy (Laminate Macromechanics notes)
+    let family;
+    if (sym && crossPly) family = "Classical orthotropic (symmetric cross-ply)";
+    else if (sym && balanced) family = "Pseudo-orthotropic (symmetric, balanced)";
+    else if (sym) family = "Classical anisotropic (symmetric, unbalanced)";
+    else if (crossPly) family = "Unsymmetrical cross-ply (stretching–bending coupling)";
+    else if (anglePly && balanced) family = "Unsymmetrical angle-ply (stretching–twisting coupling)";
+    else family = "General laminate (no symmetry)";
+    const n = lam.plies.length;
+    let maxJump = 0; for (let i = 0; i < n - 1; i++) maxJump = Math.max(maxJump, angJump(lam.plies[i].angle, lam.plies[i + 1].angle));
+    const d16 = lam.D[0][0] ? Math.abs(lam.D[0][2]) / lam.D[0][0] : 0, d26 = lam.D[1][1] ? Math.abs(lam.D[1][2]) / lam.D[1][1] : 0;
+    return { symmetric: sym, balanced, quasi_isotropic: qi, cross_ply: crossPly, angle_ply: anglePly,
+             bend_twist_coupling: bendTwist, family, n_plies: n, max_adjacent_angle_jump: maxJump,
+             D16_D11: d16, D26_D22: d26, warnings, distinct_angles: angleSet.size };
+  }
+
+  // ------------------------------------------------------------------ failure criteria
+  const CRITERIA = ["max_stress", "max_strain", "tsai_hill", "tsai_wu", "hashin"];
+  const CRITERION_NAMES = { max_stress: "Maximum stress", max_strain: "Maximum strain", tsai_hill: "Tsai–Hill", tsai_wu: "Tsai–Wu", hashin: "Hashin" };
+  const MODES = ["FT", "FC", "MT", "MC", "S"];
+  const FIBER = new Set(["FT", "FC"]), MATRIX = new Set(["MT", "MC", "S"]);
+  const MODE_NAMES = { FT: "Fiber tension", FC: "Fiber compression", MT: "Matrix tension", MC: "Matrix compression", S: "In-plane shear" };
+  const MODE_EFFECTS = {
+    FT: "Fiber breakage. Breaks accumulate and join across sections until the ply can no longer carry load in the fiber direction. That load dumps into neighbouring plies at once, which usually triggers ultimate failure. Broken fiber ends also cause fiber pull-out and local debonding.",
+    FC: "Fiber microbuckling and kink-band formation (shear mode in typical fiber volume fractions). The ply collapses in compression and loses axial stiffness. Kink bands tend to grow across plies and can trigger delamination and sudden compressive collapse, so this mode is often catastrophic.",
+    MT: "Transverse matrix microcracking and fiber–matrix debonding. E₂ and G₁₂ of the ply drop, so load shifts into fiber-dominated plies. Crack tips that reach an interface with a large angle change are prime delamination sites. The cracks also open paths for moisture and relieve that ply's thermal residual stress, redistributing it into the other plies.",
+    MC: "Matrix shear failure on an inclined plane (about 53°) under transverse compression. The fracture surfaces can wedge apart and drive delamination at the neighbouring interfaces. The ply's transverse and shear stiffness are lost.",
+    S: "In-plane shear failure of the matrix and fiber–matrix interface (matrix shear failure with debonding). G₁₂ and E₂ collapse. Angle-ply laminates lose shear stiffness and can scissor, and the shear cracks act as delamination initiators.",
+  };
+
+  function cleanVec(v) { const m = maxAbs(v), t = 1e-9 * m; return v.map(x => (Math.abs(x) < t ? 0 : x)); }
+  // per-mode failure indices at one point (s, e are length-3)
+  function modeIndices(crit, s, e, m, f12 = -0.5, ha = 0) {
+    s = cleanVec(s); e = cleanVec(e);
+    const [s1, s2, t] = s;
+    switch (crit) {
+      case "max_stress": return { FT: s1 > 0 ? s1 / m.Xt : 0, FC: s1 < 0 ? -s1 / m.Xc : 0, MT: s2 > 0 ? s2 / m.Yt : 0, MC: s2 < 0 ? -s2 / m.Yc : 0, S: Math.abs(t) / m.S };
+      case "max_strain": { const a = strainAllowables(m), [e1, e2, g] = e;
+        return { FT: e1 > 0 ? e1 / a.e1t : 0, FC: e1 < 0 ? -e1 / a.e1c : 0, MT: e2 > 0 ? e2 / a.e2t : 0, MC: e2 < 0 ? -e2 / a.e2c : 0, S: Math.abs(g) / a.g12u }; }
+      case "tsai_hill": { const X = s1 >= 0 ? m.Xt : m.Xc, Y = s2 >= 0 ? m.Yt : m.Yc;
+        return { ALL: (s1 / X) ** 2 - s1 * s2 / X ** 2 + (s2 / Y) ** 2 + (t / m.S) ** 2 }; }
+      case "tsai_wu": { const F1 = 1 / m.Xt - 1 / m.Xc, F2 = 1 / m.Yt - 1 / m.Yc, F11 = 1 / (m.Xt * m.Xc), F22 = 1 / (m.Yt * m.Yc), F66 = 1 / m.S ** 2, F12 = f12 * Math.sqrt(F11 * F22);
+        return { ALL: F1 * s1 + F2 * s2 + F11 * s1 * s1 + F22 * s2 * s2 + F66 * t * t + 2 * F12 * s1 * s2 }; }
+      case "hashin": { const ST = STransverse(m);
+        const mc = (s2 / (2 * ST)) ** 2 + ((m.Yc / (2 * ST)) ** 2 - 1) * s2 / m.Yc + (t / m.S) ** 2;
+        return { FT: s1 >= 0 ? (s1 / m.Xt) ** 2 + ha * (t / m.S) ** 2 : 0, FC: s1 < 0 ? (s1 / m.Xc) ** 2 : 0,
+                 MT: s2 >= 0 ? (s2 / m.Yt) ** 2 + (t / m.S) ** 2 : 0, MC: s2 < 0 ? mc : 0 }; }
+    }
+    throw new Error("Unknown criterion " + crit);
+  }
+  function failureIndex(crit, s, e, m, dis, f12, ha) {
+    if (dis.has("FT") && dis.has("FC")) return 0;
+    if ((crit === "tsai_hill" || crit === "tsai_wu") && (dis.has("MT") || dis.has("MC") || dis.has("S"))) s = [s[0], 0, 0];
+    const idx = modeIndices(crit, s, e, m, f12, ha);
+    let mx = 0; for (const k in idx) if (k === "ALL" || !dis.has(k)) mx = Math.max(mx, idx[k]);
+    return mx;
+  }
+  function dominantMode(s, m) {
+    s = cleanVec(s);
+    const [s1, s2, t] = s, r = {};
+    r[s1 >= 0 ? "FT" : "FC"] = Math.abs(s1) / (s1 >= 0 ? m.Xt : m.Xc);
+    r[s2 >= 0 ? "MT" : "MC"] = Math.abs(s2) / (s2 >= 0 ? m.Yt : m.Yc);
+    r.S = Math.abs(t) / m.S;
+    return Object.keys(r).reduce((a, b) => (r[b] > r[a] ? b : a));
+  }
+  function governingMode(crit, s, e, m, dis, f12, ha) {
+    if (crit === "tsai_hill" || crit === "tsai_wu") {
+      if (dis.has("MT") || dis.has("MC") || dis.has("S")) return s[0] >= 0 ? "FT" : "FC";
+      return dominantMode(s, m);
+    }
+    const idx = modeIndices(crit, s, e, m, f12, ha);
+    let best = null; for (const k of Object.keys(idx)) if (!dis.has(k) && (best === null || idx[k] > idx[best])) best = k;
+    return best;
+  }
+  const shearDominated = (s, m) => Math.abs(s[2]) / m.S > Math.abs(s[1]) / (s[1] >= 0 ? m.Yt : m.Yc);
+
+  // smallest R >= 0 with FI(s0 + R s1) >= 1 at one point (same algorithm as Python)
+  const LOGGRID = Array.from({ length: 600 }, (_, i) => Math.pow(10, -5 + (i * 9) / 599));
+  function strengthRatioPoint(crit, s0, s1, e0, e1, m, dis, f12, ha) {
+    const fi = R => failureIndex(crit, add(s0, scl(s1, R)), add(e0, scl(e1, R)), m, dis, f12, ha);
+    if (failureIndex(crit, s0, e0, m, dis, f12, ha) >= 1) return 0;
+    const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
+    if (!(ratio > 0)) return Infinity;
+    const lam0 = 1 / ratio;
+    let lo = 0, hi = -1;
+    for (let i = 0; i < LOGGRID.length; i++) { const R = lam0 * LOGGRID[i]; if (fi(R) >= 1) { hi = R; lo = i ? lam0 * LOGGRID[i - 1] : 0; break; } }
+    if (hi < 0) return Infinity;
+    for (let r = 0; r < 3; r++) {
+      let nlo = lo, nhi = hi;
+      for (let j = 0; j <= 64; j++) { const R = lo + (hi - lo) * j / 64; if (j === 64 || fi(R) >= 1) { nhi = R; nlo = j ? lo + (hi - lo) * (j - 1) / 64 : lo; break; } }
+      lo = nlo; hi = nhi;
+    }
+    return hi;
+  }
+  const LOC = ["top", "mid", "bottom"];
+  const EMPTY = new Set();
+
+  function plyStrengths(lam, load, crit, disabled, f12 = -0.5, ha = 0, baseMats) {
+    disabled = disabled || lam.plies.map(() => EMPTY);
+    const r0 = solve(lam, [0, 0, 0], [0, 0, 0], load.dT || 0, load.dC || 0);
+    const r1 = solve(lam, load.N, load.M, 0, 0);
+    return lam.plies.map((p, k) => {
+      const m = baseMats ? baseMats[k] : p.mat, dis = disabled[k];
+      if (dis.has("FT") && dis.has("FC")) return { ply: k + 1, angle: p.angle, R: Infinity, mode: "", location: "", fi: 0 };
+      const P0 = r0.plies[k], P1 = r1.plies[k];
+      let j = 0, best = Infinity, fiApp = 0;
+      for (let q = 0; q < 3; q++) {
+        const R = strengthRatioPoint(crit, P0.stress_12[q], P1.stress_12[q], P0.strain_12[q], P1.strain_12[q], m, dis, f12, ha);
+        if (R < best) { best = R; j = q; }
+        fiApp = Math.max(fiApp, failureIndex(crit, add(P0.stress_12[q], P1.stress_12[q]), add(P0.strain_12[q], P1.strain_12[q]), m, dis, f12, ha));
+      }
+      let mode = "";
+      if (isFinite(best)) mode = governingMode(crit, add(P0.stress_12[j], scl(P1.stress_12[j], best)), add(P0.strain_12[j], scl(P1.strain_12[j], best)), m, dis, f12, ha);
+      return { ply: k + 1, angle: p.angle, R: best, mode, location: LOC[j], fi: fiApp };
+    });
+  }
+  function firstPlyFailure(lam, load, crit, f12, ha) {
+    const ps = plyStrengths(lam, load, crit, null, f12, ha);
+    const Rmin = Math.min(...ps.map(p => p.R));
+    const critical = isFinite(Rmin) ? ps.filter(p => p.R <= Rmin * (1 + 1e-6) + 1e-12) : [];
+    return { R: Rmin, critical, plies: ps };
+  }
+  function criteriaComparison(lam, load, st) {
+    const out = {};
+    for (const c of CRITERIA) { const f = firstPlyFailure(lam, load, c, st.f12, st.hashin_alpha);
+      out[c] = { R: f.R, plies: f.critical.map(p => p.ply), mode: f.critical.length ? f.critical[0].mode : "",
+                 angles: f.critical.map(p => p.angle), location: f.critical.length ? f.critical[0].location : "" }; }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ progressive failure
+  const DEFAULT_SETTINGS = { criterion: "hashin", f12: -0.5, hashin_alpha: 0, degradation: 1e-6, collapse_ratio: 100, max_events: 200 };
+  const LOADC = ["Nx", "Ny", "Nxy", "Mx", "My", "Mxy"];
+  function dominantComponent(load) {
+    const N = load.N.map(Math.abs); if (Math.max(...N) > 0) return N.indexOf(Math.max(...N));
+    const M = load.M.map(Math.abs); return 3 + M.indexOf(Math.max(...M));
+  }
+  function progressiveFailure(lam0, load, settings) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    if (!(st.degradation > 0 && st.degradation < 1)) st.degradation = DEFAULT_SETTINGS.degradation;
+    if (!isFinite(st.f12)) st.f12 = DEFAULT_SETTINGS.f12;
+    const crit = st.criterion, n = lam0.plies.length;
+    const base = lam0.plies.map(p => p.mat);
+    const flags = lam0.plies.map(() => ({ matrix: false, fiber: false }));
+    const disabled = lam0.plies.map(() => EMPTY);
+    const cache = {};
+    const build = () => laminate(lam0.plies.map((p, k) => {
+      const key = k + ":" + flags[k].matrix + ":" + flags[k].fiber;
+      if (!cache[key]) cache[key] = (!flags[k].matrix && !flags[k].fiber) ? p : makePly(p.angle, degraded(base[k], flags[k].matrix, flags[k].fiber, st.degradation), p.t);
+      return cache[key];
+    }), lam0.notation);
+    const strengths = lam => plyStrengths(lam, load, crit, disabled, st.f12, st.hashin_alpha, base);
+    const L = load.N.concat(load.M);
+    if (!L.some(x => x !== 0)) throw new Error("Progressive failure needs a non-zero mechanical load");
+    const nrm = Math.sqrt(dot(L, L)), Lh = L.map(x => x / nrm);
+    const c0 = dot(Lh, mv(lam0.abd, Lh));
+    const comp = dominantComponent(load);
+    const resp = (lam, lf) => solve(lam, scl(load.N, lf), scl(load.M, lf), load.dT || 0, load.dC || 0);
+    const strainAt = (lam, lf) => { const r = resp(lam, lf); return r.eps0.concat(r.kappa)[comp]; };
+    const snap = lam => { const e = engineeringConstants(lam); return { Ex: e.Ex, Ey: e.Ey, Gxy: e.Gxy, nuxy: e.nuxy }; };
+
+    let lam = build(), level = 0, fpf = null, ultimate = Infinity, reason = "", collapsed = false;
+    const events = [], curveL = [0], curveE = [strainAt(lam, 0)];
+    let ps = strengths(lam);
+    let step;
+    for (step = 1; step <= st.max_events; step++) {
+      const alive = ps.filter(p => isFinite(p.R));
+      if (!alive.length) { ultimate = events.length ? level : Infinity;
+        reason = "No ply reaches the failure criterion along this load path (the remaining plies are not stressed in any active mode)."; break; }
+      const Rmin = Math.min(...alive.map(p => p.R));
+      let trigger, at, failing;
+      if (Rmin <= level * (1 + 1e-9)) { trigger = events.length ? "cascade" : "residual stress"; at = level; failing = alive.filter(p => p.R <= level * (1 + 1e-9)); }
+      else { trigger = Rmin === 0 ? "residual stress" : "load increase"; at = Rmin; failing = alive.filter(p => p.R <= Rmin * (1 + 1e-6) + 1e-12); }
+      if (fpf === null) fpf = at;
+      const before = snap(lam), clsB = classify(lam), Rb = {}; ps.forEach(p => (Rb[p.ply] = p.R));
+      const sigB = resp(lam, at).plies.map(p => p.stress_12);
+      if (at > level) { curveL.push(at); curveE.push(strainAt(lam, at)); }
+      level = at;
+      for (const p of failing) {
+        const k = p.ply - 1;
+        if (FIBER.has(p.mode)) { flags[k].fiber = true; flags[k].matrix = true; disabled[k] = new Set(MODES); }
+        else { flags[k].matrix = true; disabled[k] = new Set([...disabled[k], ...MATRIX]); }
+      }
+      lam = build();
+      const after = snap(lam), clsA = classify(lam), cte = thermalExpansion(lam);
+      ps = strengths(lam);
+      const sigA = resp(lam, level).plies.map(p => p.stress_12);
+      curveL.push(level); curveE.push(strainAt(lam, level));
+      const failedNow = new Set(failing.map(p => p.ply));
+      let changes = [];
+      for (const q of ps) {
+        if (failedNow.has(q.ply) || flags[q.ply - 1].fiber) continue;
+        const a = sigA[q.ply - 1], b = sigB[q.ply - 1];
+        const d = a.map((row, i) => [row[0] - b[i][0], row[1] - b[i][1], Math.abs(row[2]) - Math.abs(b[i][2])]);
+        let j = 0, mj = -1; d.forEach((r, i) => { const v = maxAbs(r); if (v > mj) { mj = v; j = i; } });
+        changes.push({ ply: q.ply, angle: q.angle, R_before: Rb[q.ply], R_after: q.R, dsig: d[j] });
+      }
+      const key = c => (isFinite(c.R_before) && c.R_before > 0 ? c.R_after / c.R_before : Infinity);
+      changes.sort((x, y) => key(x) - key(y));
+      const coupling = [];
+      if (clsB.symmetric && !clsA.symmetric) coupling.push("The damage is unsymmetric about the mid-plane, so B ≠ 0. In-plane load now also bends and warps the laminate, and a temperature change produces curvature.");
+      if (clsB.balanced && !clsA.balanced) coupling.push("The damage unbalanced the laminate (A16/A26 ≠ 0), so axial load now induces shear strain.");
+      const ifs = new Set();
+      for (const p of failing) if (MATRIX.has(p.mode)) {
+        const k = p.ply - 1;
+        for (const nb of [k - 1, k + 1]) if (nb >= 0 && nb < n && !failedNow.has(nb + 1)) {
+          const a1 = lam0.plies[k].angle, a2 = lam0.plies[nb].angle, jmp = angJump(a1, a2);
+          if (jmp >= 45) ifs.add(JSON.stringify([Math.min(k, nb) + 1, Math.max(k, nb) + 1, jmp]));
+        }
+      }
+      const interfaces = [...ifs].map(s => JSON.parse(s)).sort((x, y) => x[0] - y[0]).map(([i, j, jmp]) => ({ upper: i, lower: j, jump: jmp }));
+      const lead = failing[0], m = base[lead.ply - 1];
+      let detail = MODE_NAMES[lead.mode];
+      if ((lead.mode === "MT" || lead.mode === "MC") && crit === "hashin") {
+        const s_f = sigB[lead.ply - 1][LOC.indexOf(lead.location)];
+        if (shearDominated(s_f, m)) detail += " (τ₁₂-dominated)";
+      }
+      const others = [...new Set(failing.slice(1).map(p => p.mode).filter(x => x !== lead.mode))].sort();
+      if (others.length) detail += " + " + others.map(x => MODE_NAMES[x]).join(", ");
+      events.push({ step, R: level, plies: failing.map(p => p.ply), modes: failing.map(p => p.mode), mode: lead.mode, detail,
+        location: lead.location, trigger, before, after, cte, redistribution: changes.slice(0, 6), coupling, interfaces,
+        effect: MODE_EFFECTS[lead.mode], curveIndex: curveL.length - 1 });
+      const c = dot(Lh, mv(lam.abd, Lh)), allDead = flags.every(f => f.fiber);
+      if (allDead || c / c0 > st.collapse_ratio) {
+        ultimate = level; collapsed = true;
+        reason = allDead ? "Every ply has fiber failure." :
+          `After this event the laminate keeps less than ${Math.round(100 / st.collapse_ratio)}% of its stiffness along the load path (compliance ×${Math.round(c / c0).toLocaleString()}), so there is no remaining load path.`;
+        break;
+      }
+    }
+    if (step > st.max_events) { ultimate = level; reason = "Stopped after the maximum number of events."; }
+    return { criterion: crit, events, fpf: fpf === null ? Infinity : fpf, ultimate, reason, collapsed, curveL, curveE,
+             component: comp, componentName: LOADC[comp],
+             finalState: flags.map(f => (f.fiber ? "fiber" : f.matrix ? "matrix" : "intact")) };
+  }
+
+  // ply state (intact / matrix / fiber) at load factor R, from the event list
+  function stateAt(prog, R, n) {
+    const s = new Array(n).fill("intact"); let count = 0, lastStep = 0;
+    for (const e of prog.events) {
+      if (e.R <= R * (1 + 1e-9) + 1e-15) { count++; lastStep = e.step;
+        e.plies.forEach((p, i) => { const md = e.modes[i]; if (FIBER.has(md)) s[p - 1] = "fiber"; else if (s[p - 1] !== "fiber") s[p - 1] = "matrix"; }); }
+    }
+    return { state: s, events: count, lastStep };
+  }
+
+  function failureEnvelope(lam, settings, dT, dC, n = 72, progressive = false, axes = [0, 1]) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const phi = 2 * Math.PI * i / n, v = [0, 0, 0, 0, 0, 0];
+      v[axes[0]] = Math.cos(phi); v[axes[1]] = Math.sin(phi);
+      const load = { N: v.slice(0, 3), M: v.slice(3), dT, dC };
+      let r = progressive ? progressiveFailure(lam, load, st).ultimate : firstPlyFailure(lam, load, st.criterion, st.f12, st.hashin_alpha).R;
+      if (!isFinite(r)) r = NaN;
+      pts.push([r * Math.cos(phi), r * Math.sin(phi)]);
+    }
+    return pts;
+  }
+
+  // ------------------------------------------------------------------ interlaminar (course notes 15)
+  // tau_xz^k = -Qx * sum_{i<=k} [ XB_i (z_i - z_{i-1}) + 1/2 XD_i (z_i^2 - z_{i-1}^2) ]
+  // XB_i = sum_j Qbar_1j b_j1 ,  XD_i = sum_j Qbar_1j d_j1   (b, d from the inverted ABD)
+  function interlaminarShear(lam, Qx, Qy, perPly = 8) {
+    const abd = lam.abd, out = [];
+    const bcol = c => [abd[0][3 + c], abd[1][3 + c], abd[2][3 + c]];
+    const dcol = c => [abd[3][3 + c], abd[4][3 + c], abd[5][3 + c]];
+    const bx = bcol(0), dx = dcol(0), by = bcol(1), dy = dcol(1);
+    let accX = 0, accY = 0;
+    out.push({ z: lam.z[0], txz: 0, tyz: 0, interface: true, k: 0 });
+    lam.plies.forEach((p, k) => {
+      const XB = dot(p.Qbar[0], bx), XD = dot(p.Qbar[0], dx), YB = dot(p.Qbar[1], by), YD = dot(p.Qbar[1], dy);
+      const z0 = lam.z[k];
+      for (let s = 1; s <= perPly; s++) {
+        const zz = z0 + (lam.z[k + 1] - z0) * s / perPly;
+        const tx = accX + XB * (zz - z0) + 0.5 * XD * (zz * zz - z0 * z0);
+        const ty = accY + YB * (zz - z0) + 0.5 * YD * (zz * zz - z0 * z0);
+        out.push({ z: zz, txz: -Qx * tx, tyz: -Qy * ty, interface: s === perPly, k: k + 1 });
+        if (s === perPly) { accX = tx; accY = ty; }
+      }
+    });
+    return out;
+  }
+  // Free-edge interlaminar normal stress tendency (Pagano–Pipes moment argument).
+  // For a free edge parallel to x (edges at y = ±b, coupon loaded along x) the CLT sigma_y carried by the plies above
+  // interface i has a moment about that interface, M_i = sum ∫ sigma_y (z - z_i) dz, that must be reacted by a
+  // sigma_z couple in the edge boundary layer. With z positive downward, M_i > 0 -> tensile sigma_z at the edge.
+  function freeEdgeIndicator(lam, resp, comp = 1) {
+    const n = lam.plies.length, res = [];
+    for (let i = 1; i < n; i++) {
+      const zi = lam.z[i]; let M = 0, F = 0;
+      for (let k = 0; k < i; k++) {
+        const P = resp.plies[k], t = lam.z[k + 1] - lam.z[k];
+        const sv = [P.stress_xy[0][comp], P.stress_xy[1][comp], P.stress_xy[2][comp]];
+        F += t * (sv[0] + 4 * sv[1] + sv[2]) / 6;
+        M += t * ((P.z[0] - zi) * sv[0] + 4 * (P.z[1] - zi) * sv[1] + (P.z[2] - zi) * sv[2]) / 6;
+      }
+      res.push({ upper: i, lower: i + 1, z: zi, M, F, jump: angJump(lam.plies[i - 1].angle, lam.plies[i].angle) });
+    }
+    return res;
+  }
+
+  // ------------------------------------------------------------------ design guidelines
+  function plyFamily(lam) {
+    const n = lam.plies.length, fam = { 0: 0, 45: 0, 90: 0, other: 0 };
+    lam.plies.forEach(p => { const a = Math.abs(p.angle); if (a === 0) fam[0]++; else if (a === 90) fam[90]++; else if (a === 45) fam[45]++; else fam.other++; });
+    return { p0: 100 * fam[0] / n, p45: 100 * fam[45] / n, p90: 100 * fam[90] / n, pOther: 100 * fam.other / n };
+  }
+  function designChecks(lam, cls) {
+    const n = lam.plies.length, ang = lam.plies.map(p => p.angle), out = [];
+    const add_ = (status, title, detail, source) => out.push({ status, title, detail, source });
+    add_(cls.symmetric ? "pass" : "fail", "Symmetric about the mid-plane", cls.symmetric ? "B = 0: no extension–bending coupling and no cure warping." : "B ≠ 0: the part warps on cool-down and in-plane loads cause bending.", "Macromechanics notes");
+    add_(cls.balanced ? "pass" : "warn", "Balanced (+θ paired with −θ)", cls.balanced ? "A16 = A26 = 0: no extension–shear coupling." : "A16/A26 ≠ 0: axial load produces shear strain.", "Macromechanics notes");
+    const fam = plyFamily(lam);
+    const lows = [["0°", fam.p0], ["±45°", fam.p45], ["90°", fam.p90]].filter(x => x[1] < 10 - 1e-9);
+    const hasOnlyFam = fam.pOther === 0;
+    add_(hasOnlyFam ? (lows.length ? "warn" : "pass") : "info", "At least 10% of plies in each of 0°, ±45°, 90°",
+      hasOnlyFam ? (lows.length ? `Below 10%: ${lows.map(x => `${x[0]} (${x[1].toFixed(0)}%)`).join(", ")}. A minimum in every direction guards against unanticipated loads and matrix-dominated failures.` : `Ply family ${fam.p0.toFixed(0)}/${fam.p45.toFixed(0)}/${fam.p90.toFixed(0)} (% 0/±45/90).`)
+        : `The laminate uses angles outside the 0/±45/90 family (${fam.pOther.toFixed(0)}% of plies), so the 10% rule does not apply directly.`,
+      "Common practice (verify against your design manual)");
+    let run = 1, maxRun = 1, at = 0;
+    for (let i = 1; i < n; i++) { if (ang[i] === ang[i - 1]) { run++; if (run > maxRun) { maxRun = run; at = i - run + 2; } } else run = 1; }
+    add_(maxRun <= 4 ? "pass" : "warn", "No more than 4 adjacent plies of the same angle",
+      maxRun <= 4 ? `Largest block: ${maxRun} ${maxRun === 1 ? "ply" : "plies"}.` : `A block of ${maxRun} plies at ${fmtAngle(ang[at - 1])}° starts at ply ${at}. Thick blocks crack early (low in-situ strength) and concentrate interlaminar stress.`,
+      "Common practice; ply-drop guidance in Global Laminate Design notes");
+    const outer = [ang[0], ang[n - 1]].map(Math.abs);
+    add_(outer.every(a => a === 45) ? "pass" : "info", "±45° plies on the outer surfaces",
+      outer.every(a => a === 45) ? "Outer ±45° plies improve damage tolerance and buckling (D66) performance." : `Outer plies are ${fmtAngle(ang[0])}° and ${fmtAngle(ang[n - 1])}°. ±45° outer plies are often preferred for impact damage tolerance and buckling.`,
+      "Common practice");
+    const big = []; for (let i = 0; i < n - 1; i++) { const j = angJump(ang[i], ang[i + 1]); if (j >= 90 && ang[i] !== -ang[i + 1]) big.push(`${i + 1}/${i + 2}`); }
+    add_(big.length ? "warn" : "pass", "No 90° jumps between adjacent plies (other than ±θ pairs)",
+      big.length ? `90° jumps at interfaces ${big.slice(0, 8).join(", ")}${big.length > 8 ? "…" : ""}. Large mismatches raise interlaminar stresses at free edges, holes and cutouts. Consider a ±45° ply between them.` : "No 0°/90°-type mismatches between neighbouring plies, which keeps interlaminar stresses lower.",
+      "Interlaminar Stresses notes");
+    const dd = Math.max(cls.D16_D11, cls.D26_D22);
+    add_(dd < 0.1 ? "pass" : "info", "Bending–twisting coupling small (D16/D11, D26/D22)",
+      `Largest ratio ${dd.toFixed(3)}. ${n <= 16 ? "These terms shrink as the ply count grows (often negligible above ~16 plies)." : "With more than 16 plies they are usually negligible."}`,
+      "Macromechanics notes");
+    // bolted joint suitability (Joints notes: 40/50/10 starting point)
+    const target = { p0: 40, p45: 50, p90: 10 };
+    const dev = Math.max(Math.abs(fam.p0 - target.p0), Math.abs(fam.p45 - target.p45), Math.abs(fam.p90 - target.p90));
+    const tips = [];
+    if (fam.p0 < 30) tips.push("more 0° plies for tension and bearing");
+    if (fam.p45 < 40) tips.push("more ±45° plies against shear-out");
+    if (fam.p90 + fam.p45 < 40) tips.push("more 90°/45° plies against splitting");
+    add_(!hasOnlyFam ? "info" : dev <= 15 && !tips.length ? "pass" : "info", "Bolted-joint region: about 40/50/10 (0/±45/90), e/D = 4–5",
+      hasOnlyFam ? `This laminate is ${fam.p0.toFixed(0)}/${fam.p45.toFixed(0)}/${fam.p90.toFixed(0)}.${tips.length ? " If it will be bolted, consider " + tips.join("; ") + "." : " A reasonable starting point for bolted regions."}` : "Uses angles outside the 0/±45/90 family; compare its stiffness and strength directly.",
+      "Joints notes");
+    return { checks: out, family: fam };
+  }
+
+  // ------------------------------------------------------------------ full analysis
+  function analyze(lam, load, settings, opts = {}) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    const hasMech = load.N.concat(load.M).some(x => x !== 0);
+    const residual = solve(lam, [0, 0, 0], [0, 0, 0], load.dT, load.dC);
+    const applied = solve(lam, load.N, load.M, load.dT, load.dC);
+    const loadForStrength = hasMech ? load : { N: [1, 0, 0], M: [0, 0, 0], dT: load.dT, dC: load.dC };
+    const ps = plyStrengths(lam, loadForStrength, st.criterion, null, st.f12, st.hashin_alpha);
+    const cls = classify(lam);
+    return {
+      lam, load, settings: st, cls, constants: engineeringConstants(lam), thermal: thermalExpansion(lam),
+      moisture: moistureExpansion(lam), residual, applied, plyStrengths: ps, hasMech,
+      comparison: hasMech ? criteriaComparison(lam, load, st) : null,
+      progressive: hasMech ? progressiveFailure(lam, load, st) : null,
+      design: designChecks(lam, cls),
+    };
+  }
+
+  const LL = { LIBRARY, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+    makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
+    arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex,
+    plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,
+    freeEdgeIndicator, designChecks, plyFamily, analyze, inv, mv, angJump, DEFAULT_SETTINGS, LOADC };
+  if (typeof module !== "undefined" && module.exports) module.exports = LL; else root.LL = LL;
+})(typeof window !== "undefined" ? window : globalThis);

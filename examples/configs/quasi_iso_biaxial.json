@@ -1,0 +1,9 @@
+{
+  "title": "Quasi-isotropic [0/±45/90]s under biaxial tension with cure residual stress",
+  "layup": "[0/±45/90]s",
+  "material": "T300/5208",
+  "Nx": 150, "Ny": 50, "Nxy": 0,
+  "dT": -156,
+  "criterion": "hashin",
+  "units": "SI"
+}

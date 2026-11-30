@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install
+        run: pip install -e ".[test]"
+
+      - name: Python tests (CLT, failure, progressive, interlaminar)
+        run: pytest -q
+
+      - name: Cross-validate browser engine against Python
+        run: |
+          python ui/tests/make_reference.py
+          node ui/tests/validate_engine.js
+
+      - name: Built app is up to date with ui/src
+        run: |
+          python ui/build.py
+          git diff --exit-code -- ui/layuplab.html docs/index.html
