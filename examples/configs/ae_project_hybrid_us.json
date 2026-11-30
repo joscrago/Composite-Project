@@ -1,0 +1,10 @@
+{
+  "title": "AE design project: AS4/3501-6 tape with ±45 cloth, one tube station (US units, RT dry)",
+  "layup": "[45@B/0_3/45@B/90]s",
+  "material": "AS4/3501-6 tape (AE project)",
+  "materials": {"B": "AS4/3501-6 cloth (AE project)"},
+  "Nx": 1500, "Ny": 0, "Nxy": 600,
+  "dT": 0,
+  "criterion": "max_strain",
+  "units": "US"
+}

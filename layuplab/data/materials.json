@@ -1,0 +1,151 @@
+{
+  "format": "layuplab-library/1",
+  "about": "Reference lamina properties shared by the Python package and the browser app. Units are declared per entry: SI = GPa (moduli), MPa (strengths), mm (ply thickness), microstrain (strain allowables), 1e-6/degC (CTE), g/cm3 (density); US = Msi, ksi, in, microstrain, 1e-6/degF, lb/in3. Compressive values are magnitudes. Typical published data for coursework and preliminary design, not design allowables.",
+  "materials": [
+    {
+      "key": "AS4/3501-6 tape (AE project)", "category": "course", "form": "UD", "units": "US",
+      "name": "AS4/3501-6 carbon/epoxy tape (350 F cure)",
+      "E1": 18.7, "E2": 1.9, "G12": 0.85, "nu12": 0.3,
+      "Xt": 274, "Xc": 279.6, "Yt": 9.5, "Yc": 38.9, "S": 19.55,
+      "e1t": 9800, "e1c": 11300, "e2t": 4530, "e2c": 11300, "g12u": 23000,
+      "alpha1": -0.17, "alpha2": 15.6, "beta1": 0.01, "beta2": 0.3,
+      "t_ply": 0.0052, "density": 0.0578,
+      "source": "AE design project sheet (Fall 2026), RT dry. eps2c ~ eps1c and tau12 = G12*gamma12 per the sheet. Ply thickness 0.0052 in (Hexcel 3501-6 datasheet, AS4 tape).",
+      "note": "CTE, CME and density are not on the sheet: typical standard-modulus carbon UD values (ACP Composites table)."
+    },
+    {
+      "key": "AS4/3501-6 cloth (AE project)", "category": "course", "form": "fabric", "units": "US",
+      "name": "AS4/3501-6 carbon/epoxy cloth (350 F cure)",
+      "E1": 10.2, "E2": 10.2, "G12": 0.80, "nu12": 0.06,
+      "Xt": 112, "Xc": 82, "Yt": 112, "Yc": 82, "S": 13.44,
+      "e1t": 12200, "e1c": 9750, "e2t": 12200, "e2c": 9750, "g12u": 16800,
+      "alpha1": 1.17, "alpha2": 1.17, "beta1": 0.03, "beta2": 0.03,
+      "t_ply": 0.0077, "density": 0.0578,
+      "source": "AE design project sheet (Fall 2026), RT dry; tau12 = G12*gamma12 per the sheet.",
+      "note": "Ply thickness not on the sheet: 0.0077 in assumed (Hexcel 3501-6 datasheet, AS4 A193P plain weave). CTE, CME and density are typical standard-modulus carbon fabric values (ACP Composites table)."
+    },
+    {
+      "key": "T300/5208", "category": "carbon", "form": "UD", "units": "SI",
+      "name": "T300/5208 carbon/epoxy",
+      "E1": 181, "E2": 10.3, "G12": 7.17, "nu12": 0.28,
+      "Xt": 1500, "Xc": 1500, "Yt": 40, "Yc": 246, "S": 68,
+      "alpha1": 0.02, "alpha2": 22.5, "beta1": 0.0, "beta2": 0.6,
+      "t_ply": 0.125, "density": 1.6, "Vf": 0.70,
+      "source": "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1"
+    },
+    {
+      "key": "AS/3501", "category": "carbon", "form": "UD", "units": "SI",
+      "name": "AS/3501 carbon/epoxy",
+      "E1": 138, "E2": 8.96, "G12": 7.1, "nu12": 0.30,
+      "Xt": 1447, "Xc": 1447, "Yt": 51.7, "Yc": 206, "S": 93,
+      "alpha1": -0.3, "alpha2": 28.1,
+      "t_ply": 0.125, "density": 1.6, "Vf": 0.66,
+      "source": "Tsai & Hahn (1980)"
+    },
+    {
+      "key": "IM7/8552", "category": "carbon", "form": "UD", "units": "SI",
+      "name": "IM7/8552 carbon/epoxy (UD tape)",
+      "E1": 171.42, "E2": 9.08, "G12": 5.29, "nu12": 0.32,
+      "Xt": 2323.5, "Xc": 1200.1, "Yt": 62.3, "Yc": 199.8, "S": 92.3,
+      "alpha1": -5.5, "alpha2": 25.8,
+      "t_ply": 0.131, "density": 1.57, "Vf": 0.57,
+      "source": "Camanho et al. (2007) typical values; cross-check against NCAMP CAM-RP-2009-015",
+      "note": "Literature-typical, not B-basis. Verify before design use."
+    },
+    {
+      "key": "Std carbon/epoxy UD", "category": "carbon", "form": "UD", "units": "SI",
+      "name": "Standard-modulus carbon/epoxy UD (generic, Vf 60%)",
+      "E1": 135, "E2": 10, "G12": 5, "nu12": 0.3,
+      "Xt": 1500, "Xc": 1200, "Yt": 50, "Yc": 250, "S": 70,
+      "e1t": 10500, "e1c": 8500, "e2t": 5000, "e2c": 25000, "g12u": 14000,
+      "alpha1": -0.3, "alpha2": 28, "beta1": 0.01, "beta2": 0.3,
+      "t_ply": 0.125, "density": 1.6, "Vf": 0.60,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder; set it for your prepreg."
+    },
+    {
+      "key": "Std carbon/epoxy fabric", "category": "carbon", "form": "fabric", "units": "SI",
+      "name": "Standard-modulus carbon/epoxy woven fabric (generic, Vf 50%)",
+      "E1": 70, "E2": 70, "G12": 5, "nu12": 0.1,
+      "Xt": 600, "Xc": 570, "Yt": 600, "Yc": 570, "S": 90,
+      "e1t": 8500, "e1c": 8000, "e2t": 8500, "e2c": 8000, "g12u": 18000,
+      "alpha1": 2.1, "alpha2": 2.1, "beta1": 0.03, "beta2": 0.03,
+      "t_ply": 0.25, "density": 1.6, "Vf": 0.50,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder; set it for your fabric style."
+    },
+    {
+      "key": "HM carbon/epoxy UD", "category": "carbon", "form": "UD", "units": "SI",
+      "name": "High-modulus carbon/epoxy UD (generic, Vf 60%)",
+      "E1": 175, "E2": 8, "G12": 5, "nu12": 0.3,
+      "Xt": 1000, "Xc": 850, "Yt": 40, "Yc": 200, "S": 60,
+      "e1t": 5500, "e1c": 4500, "e2t": 5000, "e2c": 25000, "g12u": 12000,
+      "alpha1": -0.3, "alpha2": 25, "beta1": 0.01, "beta2": 0.3,
+      "t_ply": 0.125, "density": 1.6, "Vf": 0.60,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder."
+    },
+    {
+      "key": "HM carbon/epoxy fabric", "category": "carbon", "form": "fabric", "units": "SI",
+      "name": "High-modulus carbon/epoxy woven fabric (generic, Vf 50%)",
+      "E1": 85, "E2": 85, "G12": 5, "nu12": 0.1,
+      "Xt": 350, "Xc": 150, "Yt": 350, "Yc": 150, "S": 35,
+      "e1t": 4000, "e1c": 1500, "e2t": 4000, "e2c": 1500, "g12u": 7000,
+      "alpha1": 1.1, "alpha2": 1.1, "beta1": 0.03, "beta2": 0.03,
+      "t_ply": 0.25, "density": 1.6, "Vf": 0.50,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder."
+    },
+    {
+      "key": "E-glass/epoxy", "category": "glass", "form": "UD", "units": "SI",
+      "name": "E-glass/epoxy UD (Scotchply 1002)",
+      "E1": 38.6, "E2": 8.27, "G12": 4.14, "nu12": 0.26,
+      "Xt": 1062, "Xc": 610, "Yt": 31, "Yc": 118, "S": 72,
+      "alpha1": 8.6, "alpha2": 22.1, "beta1": 0.0, "beta2": 0.6,
+      "t_ply": 0.125, "density": 1.8, "Vf": 0.45,
+      "source": "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1"
+    },
+    {
+      "key": "E-glass/epoxy fabric", "category": "glass", "form": "fabric", "units": "SI",
+      "name": "E-glass/epoxy woven fabric (generic, Vf 50%)",
+      "E1": 25, "E2": 25, "G12": 4, "nu12": 0.2,
+      "Xt": 440, "Xc": 425, "Yt": 440, "Yc": 425, "S": 40,
+      "e1t": 17500, "e1c": 17000, "e2t": 17500, "e2c": 17000, "g12u": 10000,
+      "alpha1": 11.6, "alpha2": 11.6, "beta1": 0.07, "beta2": 0.07,
+      "t_ply": 0.25, "density": 1.9, "Vf": 0.50,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder; 7781-style fabric is about 0.23-0.25 mm cured."
+    },
+    {
+      "key": "S-glass/epoxy", "category": "glass", "form": "UD", "units": "SI",
+      "name": "S-glass/epoxy UD (typical, Vf 55%)",
+      "E1": 48, "E2": 11, "G12": 4.2, "nu12": 0.30,
+      "Xt": 1300, "Xc": 800, "Yt": 40, "Yc": 140, "S": 70, "S23": 40,
+      "alpha1": 4.0, "alpha2": 20,
+      "t_ply": 0.125, "density": 2.0, "Vf": 0.55,
+      "source": "NTNU TMM4175 course notes, Table 1 (typical UD properties; partly micromechanics, partly literature averages)",
+      "note": "Intended for comparing materials, not as design data. Ply thickness is a typical placeholder."
+    },
+    {
+      "key": "Kevlar49/epoxy", "category": "aramid", "form": "UD", "units": "SI",
+      "name": "Kevlar 49/epoxy UD",
+      "E1": 76, "E2": 5.5, "G12": 2.3, "nu12": 0.34,
+      "Xt": 1400, "Xc": 235, "Yt": 12, "Yc": 53, "S": 34,
+      "alpha1": -4.0, "alpha2": 79.0,
+      "t_ply": 0.125, "density": 1.38, "Vf": 0.60,
+      "source": "Tsai & Hahn (1980)",
+      "note": "Very low compressive and transverse strengths are characteristic of aramid."
+    },
+    {
+      "key": "Kevlar49/epoxy fabric", "category": "aramid", "form": "fabric", "units": "SI",
+      "name": "Kevlar 49/epoxy woven fabric (generic, Vf 50%)",
+      "E1": 30, "E2": 30, "G12": 5, "nu12": 0.2,
+      "Xt": 480, "Xc": 190, "Yt": 480, "Yc": 190, "S": 50,
+      "e1t": 16000, "e1c": 6000, "e2t": 16000, "e2c": 6000, "g12u": 10000,
+      "alpha1": 7.4, "alpha2": 7.4, "beta1": 0.07, "beta2": 0.07,
+      "t_ply": 0.25, "density": 1.4, "Vf": 0.50,
+      "source": "ACP Composites, Mechanical Properties of Carbon Fiber Composite Materials (120 C cure epoxy, RT dry)",
+      "note": "Ply thickness is a typical placeholder; style 285-type fabric is about 0.25 mm cured."
+    }
+  ]
+}

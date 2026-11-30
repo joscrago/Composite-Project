@@ -13,6 +13,8 @@ Supported syntax (whitespace ignored):
                           ply is the single mid-plane ply -> 0 45 90 45 0
     [0/45/90]T            'T' (total) is accepted and ignored
     0/45/-45/90   or  0,45,-45,90   bare list (no brackets) is taken literally
+    [45@B/0_2/90]s        material tags: '@B' assigns material B to that ply (or pair or group,
+                          e.g. ±45@B, (0/90)_2@C). Untagged plies use the default material.
 
 Ply 1 is the first angle in the expanded list and sits at z = -h/2 (top surface,
 z positive downward, Jones convention).
@@ -93,8 +95,18 @@ class _Parser:
             return True
         return False
 
-    # seq := item ('/' item)*      returns list of (angle, is_bar)
-    def seq(self) -> list[tuple[float, bool]]:
+    def tag(self):
+        if self.peek() != "@":
+            return None
+        self.i += 1
+        m = re.compile(r"[A-Za-z][A-Za-z0-9_]*").match(self.s, self.i)
+        if not m:
+            raise LayupError(f"Expected a material tag after '@' at position {self.i}")
+        self.i = m.end()
+        return m.group(0).upper()
+
+    # seq := item ('/' item)*      returns list of (angle, is_bar, tag)
+    def seq(self) -> list[tuple]:
         out = self.item()
         while self.peek() in ("/", ","):
             self.i += 1
@@ -107,8 +119,11 @@ class _Parser:
             inner = self.seq()
             self.eat(")")
             n = self.count(allow_bare=True)
-            if any(b for _, b in inner):
+            t = self.tag()
+            if any(p[1] for p in inner):
                 raise LayupError("A mid-plane (bar) ply cannot be inside a repeated group")
+            if t:
+                inner = [(a, b, tg or t) for a, b, tg in inner]
             return inner * n
         return self.ply()
 
@@ -122,6 +137,7 @@ class _Parser:
         n = self.count(allow_bare=False)
         if self.bar():
             is_bar = True
+        t = self.tag()
         if sign == "±":
             unit = [ang, -ang]
         elif sign == "∓":
@@ -132,13 +148,18 @@ class _Parser:
             unit = [ang]
         if is_bar and (len(unit) != 1 or n != 1):
             raise LayupError("Only a single ply can carry the mid-plane bar")
-        return [(a, is_bar) for a in unit * n]
+        return [(a, is_bar, t) for a in unit * n]
 
 
 def parse_layup(notation: str | list | tuple) -> list[float]:
     """Expand a stacking-sequence string (or list of angles) into a list of ply angles in degrees."""
+    return [a for a, _ in parse_layup_tagged(notation)]
+
+
+def parse_layup_tagged(notation: str | list | tuple) -> list[tuple[float, str | None]]:
+    """Like parse_layup but keeps material tags: list of (angle, tag or None)."""
     if isinstance(notation, (list, tuple)):
-        return [float(a) for a in notation]
+        return [(float(a), None) if not isinstance(a, (list, tuple)) else (float(a[0]), a[1]) for a in notation]
     raw = notation
     s = _normalize(notation)
     if not s:
@@ -149,9 +170,9 @@ def parse_layup(notation: str | list | tuple) -> list[float]:
         plies = p.seq()
         if p.i != len(s):
             raise LayupError(f"Unexpected text '{s[p.i:]}' in '{raw}'")
-        if any(b for _, b in plies):
+        if any(b for _, b, _ in plies):
             raise LayupError("Mid-plane bar requires symmetric notation, e.g. [0/45/90bar]s")
-        return [_wrap(a) for a, _ in plies]
+        return [(_wrap(a), t) for a, _, t in plies]
 
     p = _Parser(s)
     p.eat("[")
@@ -165,7 +186,7 @@ def parse_layup(notation: str | list | tuple) -> list[float]:
     sym = bool(m.group(2))
     n_after = int(m.group(3)) if m.group(3) else 1
 
-    bars = [k for k, (_, b) in enumerate(plies) if b]
+    bars = [k for k, (_, b, _) in enumerate(plies) if b]
     if bars:
         if not sym:
             raise LayupError("Mid-plane bar ply requires an 's' (symmetric) suffix")
@@ -174,16 +195,16 @@ def parse_layup(notation: str | list | tuple) -> list[float]:
         if n_before != 1 or n_after != 1:
             raise LayupError("Repeat counts cannot be combined with a mid-plane bar ply")
 
-    angles = [a for a, _ in plies]
+    items = [(a, t) for a, _, t in plies]
     if bars:
-        half = angles[:-1]
-        full = half + [angles[-1]] + half[::-1]
+        half = items[:-1]
+        full = half + [items[-1]] + half[::-1]
     else:
-        full = angles * n_before
+        full = items * n_before
         if sym:
             full = full + full[::-1]
         full = full * n_after
-    return [_wrap(a) for a in full]
+    return [(_wrap(a), t) for a, t in full]
 
 
 def _wrap(a: float) -> float:

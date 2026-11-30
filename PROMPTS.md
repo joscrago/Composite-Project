@@ -60,6 +60,43 @@ This log documents how LayupLab is built with an AI coding assistant (Claude): w
 
 ---
 
+## Session 3 (2026-11-30): Repository, design-project review and materials (v0.3)
+
+**Prompts (verbatim):**
+> https://github.com/joscrago/Composite-Project.git
+
+> [photo of the design-project sheet] this is the current design problem I will be challenging soon, will the codebase be able to fully analyze the structure shown. I would like to be able to import files eventually for unique shapes
+
+> use a reference thickness for this instance at that 0.0052 in tape, however, i would like to make the software input a thickness and material properties. In addition, I would like to have a couple stored properties, from materials i have used in homework projects and several commonly used composite aramids, glasses, and carbon fibers
+
+**What made the prompts work:** giving the real assignment (an AS4/3501-6 tape/cloth cantilever tube with torsion, axial and tip loads) let the assistant do a gap analysis against an actual deliverable instead of guessing at features. The third prompt separated "for this instance" (0.0052 in tape) from "in general" (any thickness and any properties), which set both the default and the requirement.
+
+**What was missing (to improve next time):** the property sheets for the other homework materials, the cloth ply thickness (not on the project sheet), and the buckling method and knockdown factors the class uses. The assistant stored the two project materials, assumed 0.0077 in for the cloth from the Hexcel datasheet and recorded that assumption in the material's note, and added the tube work to the roadmap instead of guessing the class method.
+
+**Delivered:**
+- The repository was set up with CI: pytest, the Python ↔ JavaScript cross-validation, and a check that the built app matches its source.
+- Gap analysis for the design project. The laminate tools cover one station of the tube. Still missing are running loads around the circumference, shell buckling, region sizing and ply drops, and geometry import. These are now a dedicated roadmap section.
+- A shared material library (14 entries in one JSON file used by both Python and the app), material records in SI or US units, user material folders, `--mat TAG=MATERIAL` and `layuplab materials --show`.
+- Per-ply material tags (`[45@B/0_3/45@B/90]s`), so tape and cloth mix in one laminate, each with its own thickness.
+- Full property entry in the app, "My materials" stored in the browser with JSON import and export, and links that carry custom materials. The app now opens on the 0.0052 in AS4/3501-6 tape in US units.
+- Woven-fabric handling: warp and fill failure labels, the weave drawn in the ply stack, and fabric counted toward both directions in the 10% rule.
+
+**Verification performed:**
+- The sheet's US values convert exactly (for example, E₁ = 18.7 Msi). Every record round-trips through JSON in SI and US.
+- The mixed-laminate A matrix equals the ply-by-ply sum. The sheet's strain allowables, not strength ÷ modulus, drive max strain (R = ε₁t·E₁·t for a single 0° ply).
+- 116 Python tests. 5,846 JavaScript-vs-Python checks across 13 cases, including three tape/cloth hybrids and every library material.
+- Headless-browser runs: 9 examples × 7 tabs, editing a material, saving it, exporting, reloading, importing, opening a link in a fresh browser, and removing a tagged material. Zero console errors.
+
+**Issues caught during review:**
+1. **Duplicate element id.** The dialog form and the "form" (tape/fabric) select were both `md-form`, so the select read as missing and the AS4 cloth was re-saved as unidirectional tape. It was found because the interaction test checked that the ply was *still fabric* after an edit, not just that the edit saved.
+2. **Display rounding counted as edits.** The dialog shows six significant figures. After an SI↔US switch, applying a one-field change recorded eight "edited" properties that differed from the library only by rounding. Untouched fields now keep their exact stored values.
+3. **Material-file precision.** Six significant figures failed the SI↔US round trip, so files are now written with nine.
+4. **Import replaced the active material.** Importing a file swapped out material A without asking. Now it only adds the file to My materials and shows a message.
+5. **Console report named the wrong material.** For a hybrid laminate, the CLI header showed only the first ply's material (the cloth). It now lists `A = …; B = …`, and the ply table has a material column.
+6. **Property tables were clipped.** Long rows in the Properties tab ran off the card. They now wrap, materials are listed in tag order, and strain allowables show as whole µε.
+
+---
+
 ## Session template
 
 **Goal:**

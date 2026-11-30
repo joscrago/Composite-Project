@@ -7,8 +7,8 @@ import numpy as np
 
 from .clt import Laminate, Ply
 from .failure import (CRITERIA, FIBER_MODES, MATRIX_MODES, MODE_EFFECTS, MODE_NAMES, MODES,
-                      PlyStrength, _LOC, failure_index, governing_mode, shear_dominated,
-                      strength_ratio)
+                      PlyStrength, _LOC, failure_index, governing_mode, mode_effect, mode_label,
+                      shear_dominated, strength_ratio)
 
 
 @dataclass
@@ -153,7 +153,7 @@ def progressive_failure(lam0: Laminate, load: LoadCase, settings: Settings | Non
             key = (k, flags[k]["matrix"], flags[k]["fiber"])
             if key not in cache:
                 cache[key] = p if not (flags[k]["matrix"] or flags[k]["fiber"]) else Ply(
-                    p.angle, base_mats[k].degraded(flags[k]["matrix"], flags[k]["fiber"], st.degradation), p.thickness)
+                    p.angle, base_mats[k].degraded(flags[k]["matrix"], flags[k]["fiber"], st.degradation), p.thickness, p.tag)
             plies.append(cache[key])
         return lam0.with_plies(plies)
 
@@ -266,8 +266,8 @@ def progressive_failure(lam0: Laminate, load: LoadCase, settings: Settings | Non
 
         lead = failing[0]
         mat = base_mats[lead.ply - 1]
-        detail = MODE_NAMES.get(lead.mode, lead.mode)
-        if lead.mode in ("MT", "MC") and crit == "hashin":
+        detail = mode_label(lead.mode, mat.is_fabric)
+        if lead.mode in ("MT", "MC") and crit == "hashin" and not mat.is_fabric:
             s_f = sig_before[lead.ply - 1][{"top": 0, "mid": 1, "bottom": 2}[lead.location]]
             if shear_dominated(s_f, mat):
                 detail += " (τ12-dominated)"
@@ -276,13 +276,14 @@ def progressive_failure(lam0: Laminate, load: LoadCase, settings: Settings | Non
             mode=lead.mode, mode_detail=detail, location=lead.location, trigger=trigger,
             stiffness_before=before, stiffness_after=after, cte_after=cte,
             redistribution=changes[:4], coupling=coupling, interfaces=interfaces,
-            effect=MODE_EFFECTS.get(lead.mode, ""),
+            effect=mode_effect(lead.mode, mat.is_fabric),
         ))
         events[-1].curve_index = len(curve_l) - 1
         # extra modes in the same event (e.g. one ply MT and another FT simultaneously)
-        others = {p.mode for p in failing[1:] if p.mode != lead.mode}
+        others = {(p.mode, base_mats[p.ply - 1].is_fabric) for p in failing[1:]
+                  if (p.mode, base_mats[p.ply - 1].is_fabric) != (lead.mode, mat.is_fabric)}
         if others:
-            events[-1].mode_detail += " + " + ", ".join(MODE_NAMES[m] for m in sorted(others))
+            events[-1].mode_detail += " + " + ", ".join(sorted({mode_label(m, fb) for m, fb in others}))
 
         # collapse check
         c = float(Lhat @ lam.abd @ Lhat)

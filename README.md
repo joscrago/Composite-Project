@@ -2,7 +2,7 @@
 
 **Composite laminate analysis in Python: Classical Laminate Theory, hygrothermal residual stress, five ply failure criteria, and progressive failure with cascade detection.**
 
-Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[±22.5/0_2]s`, `[0/±30/±60/90]s` …), a ply material, loads and a temperature change. It returns:
+Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[±22.5/0_2]s`, `[0/±30/±60/90]s` …), one or more ply materials, loads and a temperature change. Tape and cloth can be mixed in one laminate by tagging plies: `[45@B/0_3/90]s`. It returns:
 
 * lamina and laminate properties: Q, Q̄, ABD, engineering and flexural constants, CTE, coupling flags
 * thermal residual stresses from cure cool-down
@@ -10,11 +10,14 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[±22.5/0_2]s
 * first-ply failure load and **failure mode** under max stress, max strain, Tsai–Hill, Tsai–Wu and Hashin
 * a **progressive failure sequence** up to collapse: every ply failure, whether it came from a load increase or a **cascade** (load redistribution at constant load), and the **secondary effects** of each event
 * an HTML report with plots, plus JSON output
+* a **material library** of 14 tapes and fabrics (the AE design-project AS4/3501-6 tape and cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
 * a **browser app** (`ui/layuplab.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, and seven result tabs
 
 ### Browser app
 
-Open `ui/layuplab.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, pick or edit a material, and set loads and temperatures. Results update as you type.
+Open `ui/layuplab.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
+
+**Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
 | Tab | What it shows |
 |---|---|
@@ -26,13 +29,19 @@ Open `ui/layuplab.html` in any browser; nothing to install. The same file is bui
 | Interlaminar | τxz/τyz through the thickness from Qx/Qy, and the free-edge σz sign at each interface (Pagano–Pipes) |
 | Design checks | Symmetry, balance, 10% rule, ply blocking, outer ±45, 0/90 jumps, D16/D26, and bolted-joint 40/50/10 guidance |
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package. It is cross-validated against Python by `ui/tests/validate_engine.js`: 3,781 checks over 10 cases, including every progressive-failure event. Rebuild after editing `ui/src/` with `python ui/build.py`.
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package. It is cross-validated against Python by `ui/tests/validate_engine.js`: 5,846 checks over 13 cases (three of them mixed tape/cloth), every library material, and every progressive-failure event. Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
 ```bash
 pip install -e .
 layuplab analyze "[0/±45/90]s" -m T300/5208 --Nx 150 --Ny 50 --dT -156 --html report.html
+
+# AE project materials, US units, cloth on the ±45 plies (tag B), tape everywhere else (A)
+layuplab analyze "[45@B/0_3/45@B/90]s" -m "as4 tape" --mat B="as4 cloth" --units US --Nx 300 --Nxy 120 --dT 0 -c max_strain
+
+layuplab materials                                    # library + your own folders, grouped by type
+layuplab materials --show "as4 tape" --units US > materials/my_tape.json   # template to edit
 ```
 
 ```
@@ -53,8 +62,8 @@ Progressive failure:
 
 | # | Tool | What is computed | Module |
 |---|------|------------------|--------|
-| 1 | Layup parser | Standard orientation code → ply list. Handles `±θ`/`∓θ`, `_n` or `₂` subscripts, `( )` groups, `s`, `ns`, mid-plane bar `90bar` / `9̄0`, and `T` | `layup.py` |
-| 2 | Lamina | Q, S, E₁…G₁₂, strain allowables, CTE α, moisture β | `materials.py` |
+| 1 | Layup parser | Standard orientation code → ply list. Handles `±θ`/`∓θ`, `_n` or `₂` subscripts, `( )` groups, `s`, `ns`, mid-plane bar `90bar` / `9̄0`, `T`, and material tags `@B` on a ply, pair or group | `layup.py` |
+| 2 | Lamina | Q, S, E₁…G₁₂, strain allowables, CTE α, moisture β; UD tape or woven fabric; library, JSON files and SI/US records | `materials.py` |
 | 3 | Micromechanics | Fiber + resin + Vf → lamina via rule of mixtures, Halpin–Tsai and Schapery CTE | `micromechanics.py` |
 | 4 | Transformation | T<sub>σ</sub>, T<sub>ε</sub> (engineering shear), Q̄(θ), α<sub>xy</sub>(θ) | `clt.py` |
 | 5 | Laminate stiffness | A, B, D, inverse abd, in-plane E<sub>x</sub>, E<sub>y</sub>, G<sub>xy</sub>, ν<sub>xy</sub>, η coefficients, flexural constants, directional E(φ) | `clt.py` |
@@ -94,23 +103,44 @@ for e in res.progressive.events:
 open("report.html", "w").write(to_html(res))
 ```
 
-Custom materials: pass a `Lamina(...)`, a dict, or a JSON file path to `-m`. To build one from fiber and resin datasheets, use `micromechanics.lamina_from_constituents`.
+Mixed materials in Python: `Laminate.from_notation("[45@B/0_3/90]s", "as4 tape", materials={"B": "as4 cloth"})`. Each tagged material uses its own ply thickness; `t_ply=` overrides material A only. Custom materials can be a `Lamina(...)`, a dict, a material key, or a JSON file path. To build one from fiber and resin datasheets, use `micromechanics.lamina_from_constituents`.
 
 ## Material library
 
-| Key | Notes |
-|---|---|
-| `T300/5208` | Tsai & Hahn; Kaw Table 2.1 |
-| `AS/3501` | Tsai & Hahn |
-| `IM7/8552` | Camanho et al. typical values (cross-check against NCAMP data) |
-| `E-glass/epoxy` | Scotchply 1002, Tsai & Hahn; Kaw Table 2.1 |
-| `Kevlar49/epoxy` | Tsai & Hahn |
+The library lives in `layuplab/data/materials.json` and is shared by the Python package and the browser app.
+
+| Group | Key | Form | Source |
+|---|---|---|---|
+| Course | `AS4/3501-6 tape (AE project)` | UD, 0.0052 in | AE design-project sheet (RT dry), including its strain allowables |
+| Course | `AS4/3501-6 cloth (AE project)` | fabric, 0.0077 in* | AE design-project sheet (RT dry) |
+| Carbon | `T300/5208`, `AS/3501` | UD | Tsai & Hahn (1980); Kaw Table 2.1 |
+| Carbon | `IM7/8552` | UD | Camanho et al. (2007) typical values |
+| Carbon | `Std carbon/epoxy UD`, `Std carbon/epoxy fabric` | UD, fabric | ACP Composites property table (RT dry) |
+| Carbon | `HM carbon/epoxy UD`, `HM carbon/epoxy fabric` | UD, fabric | ACP Composites property table (RT dry) |
+| Glass | `E-glass/epoxy` | UD | Tsai & Hahn; Kaw Table 2.1 |
+| Glass | `E-glass/epoxy fabric` | fabric | ACP Composites property table |
+| Glass | `S-glass/epoxy` | UD | NTNU TMM4175 typical values |
+| Aramid | `Kevlar49/epoxy` | UD | Tsai & Hahn (1980) |
+| Aramid | `Kevlar49/epoxy fabric` | fabric | ACP Composites property table |
+
+\* The project sheet gives no cloth thickness. 0.0077 in is assumed from the Hexcel 3501-6 / AS4 plain-weave datasheet; change it in the app or with `--mat`. The sheet's CTE, CME and density values for both course materials are typical figures, and each record's `note` field says which.
 
 These are typical published values for teaching and preliminary design. They are **not** design allowables.
 
+**Your own materials.** A material file is plain JSON, in either unit system:
+
+```json
+{ "format": "layuplab-material/1", "key": "My prepreg", "category": "carbon", "form": "UD", "units": "US",
+  "E1": 20.0, "E2": 1.4, "G12": 0.75, "nu12": 0.3,
+  "Xt": 300, "Xc": 220, "Yt": 8, "Yc": 32, "S": 14,
+  "alpha1": -0.2, "alpha2": 16, "t_ply": 0.0052 }
+```
+
+`"units": "SI"` means GPa, MPa, mm, 1e-6/°C and g/cm³. `"US"` means Msi, ksi, in, 1e-6/°F and lb/in³. Strain allowables (`e1t`, `e1c`, `e2t`, `e2c`, `g12u`) are in µε and optional: when they are missing, max strain uses strength ÷ modulus. Write compressive values as magnitudes; negative values are accepted and flipped. Optional fields are `beta1`, `beta2`, `density` and `Vf`, plus `name`, `source` and `note`. For fabric, direction 1 is warp and 2 is fill. The CLI finds files in `./materials`, `~/.layuplab/materials` and any folder in `LAYUPLAB_MATERIALS`, so `-m "My prepreg"` then works anywhere. The browser app imports and exports the same format.
+
 ## Validation
 
-`pytest` runs 98 checks, including:
+`pytest` runs 116 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -121,19 +151,21 @@ These are typical published values for teaching and preliminary design. They are
 * Cross-ply progressive failure: the 90° plies crack first, and the ultimate load is Xt × (0° thickness).
 * Cascade detection, residual-stress-only failure, and the B coupling that appears when bending damage is unsymmetric.
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
-* The browser engine matches Python to within 1e-7 or better in all 3,781 cross-validation checks.
+* Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
+* The browser engine matches Python to within 1e-7 or better in all 5,846 cross-validation checks.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.
 
 ## Limitations (CLT scope)
 
-The model uses plane stress per ply and perfect bonding, with no transverse shear, so interlaminar and free-edge stresses are not computed. Delamination is flagged heuristically only. Properties are linear-elastic and temperature-independent. Ply discount is a conservative engineering method: it has no in-situ strength, no damage mechanics and no nonlinear shear. With brittle-matrix data such as T300/5208 (Yt = 40 MPa), CLT predicts large cure-stress penalties on first-ply failure. In-situ strength corrections are on the roadmap.
+The model uses plane stress per ply and perfect bonding. Interlaminar shear comes from the Qx/Qy equilibrium integral, and the free-edge σz result is a sign-and-trend indicator, not a stress value. Delamination is flagged heuristically only. Woven fabric is modeled as an orthotropic ply (1 = warp, 2 = fill) with the same ply-discount rules as tape. Properties are linear-elastic and temperature-independent. Ply discount is a conservative engineering method: it has no in-situ strength, no damage mechanics and no nonlinear shear. With brittle-matrix data such as T300/5208 (Yt = 40 MPa), CLT predicts large cure-stress penalties on first-ply failure. In-situ strength corrections are on the roadmap.
 
 ## Project layout
 
 ```
 layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  report.py  cli.py
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py
+            data/materials.json (material library, shared with the app)
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py
 ui/         layuplab.html (built app)  build.py  src/{engine.js, app.js, styles.css, index.html}
             fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
 examples/   angle_survey.py  configs/*.json  reports/*.html

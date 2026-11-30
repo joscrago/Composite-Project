@@ -20,7 +20,7 @@
     "bend_twist_coupling": true,
     "n_plies": 8,
     "materials": [
-      "E-glass/epoxy (Scotchply 1002)"
+      "E-glass/epoxy UD (Scotchply 1002)"
     ],
     "max_adjacent_angle_jump": 45.0,
     "warnings": [

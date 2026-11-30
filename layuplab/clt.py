@@ -18,7 +18,7 @@ from functools import cached_property
 
 import numpy as np
 
-from .layup import format_layup, parse_layup
+from .layup import format_layup, parse_layup, parse_layup_tagged
 from .materials import Lamina, get_material
 
 
@@ -57,6 +57,7 @@ class Ply:
     angle: float
     material: Lamina
     thickness: float
+    tag: str = "A"      # material tag from the notation ("45@B" -> "B"); untagged plies are "A"
 
     # cached: a Ply is treated as immutable once created (degradation builds new Ply objects)
     @cached_property
@@ -124,13 +125,28 @@ class Laminate:
 
     # ------------------------------------------------------------------ build
     @classmethod
-    def from_notation(cls, notation, material, t_ply: float | None = None) -> "Laminate":
+    def from_notation(cls, notation, material, t_ply: float | None = None,
+                      materials: dict | None = None) -> "Laminate":
+        """Build from stacking-sequence notation.
+
+        material   default ply material (library key, Lamina, record or .json path)
+        t_ply      optional thickness override for the default material [mm]
+        materials  tag -> material for tagged plies, e.g. {"B": "AS4/3501-6 cloth (AE project)"}
+                   ("45@B" in the notation). Each tagged material uses its own t_ply.
+        """
         mat = get_material(material)
-        angles = parse_layup(notation)
-        t = t_ply if t_ply is not None else mat.t_ply
-        lam = cls([Ply(a, mat, t) for a in angles],
-                  notation=notation if isinstance(notation, str) else None)
-        return lam
+        tagged = {str(k).upper(): get_material(v) for k, v in (materials or {}).items()}
+        plies = []
+        for a, tag in parse_layup_tagged(notation):
+            if tag is None or tag == "A" and "A" not in tagged:
+                m, t, tag = mat, (t_ply if t_ply is not None else mat.t_ply), "A"
+            elif tag in tagged:
+                m = tagged[tag]
+                t = m.t_ply
+            else:
+                raise ValueError(f"Ply tag @{tag} has no material assigned (materials={{'{tag}': ...}})")
+            plies.append(Ply(a, m, t, tag))
+        return cls(plies, notation=notation if isinstance(notation, str) else None)
 
     def with_plies(self, plies: list[Ply]) -> "Laminate":
         return Laminate(plies, notation=self.notation)
@@ -286,7 +302,7 @@ class Laminate:
 
     def rotated(self, phi_deg: float) -> "Laminate":
         """Same laminate with the reference axes rotated by phi (every ply angle - phi)."""
-        return Laminate([Ply(p.angle - phi_deg, p.material, p.thickness) for p in self.plies],
+        return Laminate([Ply(p.angle - phi_deg, p.material, p.thickness, p.tag) for p in self.plies],
                         notation=self.notation)
 
     # --------------------------------------------------------- classification
