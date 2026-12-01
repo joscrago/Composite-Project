@@ -18,11 +18,26 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),
 * a **NASTRAN/PATRAN-style `.f06`** for a laminate or for every station of the tube: bulk data echo (MAT8, PCOMP), the equivalent PSHELL/MAT2, element forces, layered-composite stresses and strains, failure indices and strength ratios
 * a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
 * a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
-* a **browser app** (`ui/crago-cla.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, seven result tabs and a Tools tab
+* a **browser app** (`ui/crago-cla.html`): one self-contained file that runs offline. It has a drawing-sheet interface with a laminate section view (or an exploded isometric stack), a load-path scale that replays the failure cascade, a title block, seven result sheets and a Tools sheet, and settings for theme, density, number format, plot style, layout and material colors
 
 ### Browser app
 
 Open `ui/crago-cla.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
+
+**Interface.** The app is laid out like an engineering drawing:
+- **Panels.** Neutral grey input panels sit around white drawing sheets. Each input panel can be collapsed, and the panel column can be dragged wider, moved to the right or hidden.
+- **Section view.** The laminate is drawn as a section through its thickness, to scale. Hatching shows each ply's fiber angle, with dots for 90° fibers seen end-on. Matrix cracks and fiber breaks are marked in red. The section also has a thickness dimension and a dash-dot mid-plane line. An exploded isometric stack is one click away.
+- **Notes column.** Next to the drawing are the load factor, a table of failure events in the style of a revision block (each event marked with a numbered delta), and the load-path slider drawn as a drafting scale.
+- **Title block.** It records the laminate, materials, criterion, ΔT, ply count, thickness, load factor, units, date and version. Printing always produces the light drawing sheet.
+
+**Settings** (saved in the browser):
+- **Appearance:** light or dark theme, a white or blueprint drawing sheet, comfortable or compact density, and three text sizes.
+- **Numbers:** significant figures (auto or 3–6) and notation (auto, fixed, scientific or engineering).
+- **Ply colors:** hatching only, by fiber angle, or by material. Material colors are editable, also from the swatch on each material row.
+- **Charts:** colored or black dashed lines, line weight, and grid on or off.
+- **Layout:** which ply drawing shows by default, whether the properties strip and title block are shown, and the input panel's side and width.
+
+The color palettes pass colorblind-separation checks in both themes. Type is IBM Plex Sans and Plex Sans Condensed (SIL Open Font License, `ui/fonts/OFL-IBM-Plex.txt`), embedded so the file still works offline.
 
 **Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
@@ -243,7 +258,7 @@ layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analy
             data/materials.json (material library, shared with the app)
 tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
 ui/         crago-cla.html (built app)  build.py  src/{engine.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
-            fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
+            fonts/ (IBM Plex Sans + Condensed, OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```
 

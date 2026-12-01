@@ -237,6 +237,43 @@ Every number was checked against Crago's CLA: R = 1.022 at the top of the root w
 
 ---
 
+## Session 8 (2026-12-01, late morning): A formal, customizable interface (v0.8)
+
+**Prompt (verbatim):**
+> Firstly, I want to modify the ui to be more unique and formal. As it is now, it is somewhat unserious and overly modern. I would like to modify this to be a minimalistic, highly customizable ui, that is reflected in most engineering ui's, however since we are more classy, lets maintain a visualization method and interactability.
+
+**Clarifying questions asked first (a redesign is expensive to redo):** layout, tone, what to customize, and how to draw the plies. Josh chose:
+- the existing sidebar-and-tabs layout, restyled
+- the drawing-sheet tone
+- customizable theme and density, number format, plot style, panel layout and material colors
+- both ply drawings, switchable
+
+**Delivered:**
+- **Drawing view.** The dark hero panel became a white drawing sheet with a frame and a title block. It has:
+  - a new default section view: through-thickness and to scale, hatched at each ply's fiber angle with dots for 90° fibers, a thickness dimension, a dash-dot mid-plane line, a break line, and ply call-outs
+  - the restyled isometric stack as the alternative view
+  - the failure events as a revision-block table with numbered deltas
+  - the load-factor slider drawn as a drafting scale with event deltas, plus marks for the applied and ultimate loads
+- **Chrome.**
+  - grey collapsible input panels with a draggable width
+  - sheet-style result tabs
+  - a properties strip in place of the big-number tiles
+  - IBM Plex Sans and Plex Sans Condensed, embedded under the OFL and subset to Latin, Greek, sub/superscripts and math symbols
+- **Settings:** light or dark theme, white or blueprint sheet, density, text size, significant figures and notation, ply colors (hatching only, by angle or by material), colored or black dashed chart lines, line weight, grid, default ply drawing, input panel side, width and visibility, properties strip and title block, and material colors. Settings are saved in the browser.
+- **Theme-aware colors.** Every color is a theme variable now, so the dark theme, blueprint sheet and print all work. Print always produces the light sheet. The palettes were run through the colorblind-separation validator: the first draft failed it, and the adjusted steps pass in both themes.
+
+**Verification:** screenshots of every result sheet in the light, dark, blueprint, compact, large-text, right-hand-panel and narrow-screen layouts, plus a printed PDF. The earlier browser regression scripts (main app, materials, tools, tube, CAD part) all pass with no console errors.
+
+**Issues caught during review:**
+- **Ply labels.** The ply 35 and 36 labels overlapped on 36-ply laminates. The last ply is now always labelled, without crowding the one before it.
+- **Hatch direction.** The 0° hatching in the family bar ran vertical. It is now horizontal, matching the section view.
+- **Matrix cracks.** Cracks in adjacent cracked plies lined up into what looked like one through-crack. They are now staggered by ply.
+- **Event markers on the scale.** Markers for nearby events overlapped. They are now grouped into one marker (for example 4–5).
+- **Settings buttons.** The settings segmented buttons stretched across the dialog.
+- **Print.** Printing kept the dark theme's colors, because the theme selector out-ranked the print rule.
+
+---
+
 ## Session template
 
 **Goal:**
