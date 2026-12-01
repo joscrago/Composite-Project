@@ -11,6 +11,7 @@ Examples
   layuplab qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
   layuplab order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66
   layuplab lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10
+  layuplab tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
 
 `crago-cls` is the same program as `layuplab`.
 """
@@ -206,6 +207,50 @@ def _lightest(args) -> int:
     return 0
 
 
+def _tube(args) -> int:
+    from .design import lightest_layup
+    from .tube import TubeGeometry, TubeLoads, check_tube, station_loads
+    u = Units(args.units or "SI")
+    lf, lu = u.length
+    ff, fu = u.B_unit            # force (N or lbf)
+    mf_, mu_ = u.D_unit          # moment (N·mm or lbf·in)
+    nf, nu = u.force_res
+    geom = TubeGeometry(OD=args.OD / lf, L=args.L / lf)
+    loads = TubeLoads(T=(args.T or 0.0) / mf_, P=(args.P or 0.0) / ff, V=(args.V or 0.0) / ff)
+    dT = u.to_internal_dtemp(float(args.dT or 0.0))
+    st = Settings(criterion=args.criterion or "hashin")
+    if args.lightest:
+        r = lightest_layup(args.material or "T300/5208", lambda h: station_loads(geom, loads, h, args.x / lf, min(args.stations, 24), dT),
+                           st, angles=_floats(args.angles), min_family=10.0 if args.rule10 else 0.0, max_plies=args.max_plies)
+        if r.n_plies is None:
+            print(f"No wall up to {args.max_plies} plies reaches R >= 1 ({r.evaluated:,} layups checked).")
+        else:
+            print(f"Thinnest wall: {r.n_plies} plies ({r.evaluated:,} layups checked; ply order does not change R under membrane loads)")
+            for c in r.passing:
+                print(f"  {c.notation:34s} R = {c.R:7.4g}  {c.mode}")
+        return 0
+    if not args.layup:
+        print("error: give the wall layup, or use --lightest", file=sys.stderr)
+        return 2
+    lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    r = check_tube(lam, geom, loads, st, x=args.x / lf, n=args.stations, dT=dT)
+    c = r.critical
+    print(f"Tube OD {args.OD:g} {lu}, L {args.L:g} {lu}; wall {lam.notation}: {len(lam.plies)} plies, h = {lam.h * lf:.5g} {lu}, "
+          f"mid-surface radius {r.radius * lf:.5g} {lu}")
+    print(f"Station x = {args.x:g} {lu} from the root: bending moment {r.moment * mf_:.6g} {mu_}")
+    print(f"EA = {r.EA * ff:.5g} {fu}   EI = {r.EI * mf_ * lf:.5g}   GJ = {r.GJ * mf_ * lf:.5g} {fu}·{lu}²")
+    print(f"Tip deflection {r.tip_deflection * lf:.5g} {lu} (bending {r.tip_deflection_bending * lf:.5g}); tip twist {r.tip_twist_deg:.4g} deg; "
+          f"axial stretch {r.stretch * lf:.4g} {lu}")
+    print(f"\n{'theta':>7} {'Nx (' + nu + ')':>16} {'Nxy (' + nu + ')':>16} {'R':>9}  mode")
+    step = max(1, len(r.stations) // 12)
+    for i, s_ in enumerate(r.stations):
+        if i % step == 0 or s_ is c:
+            print(f"{s_.theta:7.2f} {s_.Nx * nf:16.6g} {s_.Nxy * nf:16.6g} {s_.R:9.4g}  {s_.mode}{'   <- critical' if s_ is c else ''}")
+    print(f"\nCritical: theta = {c.theta:g} deg, R = {c.R:.4g} (margin {c.R - 1:+.4g}), {c.mode} in plies {c.plies}")
+    print("Shell buckling is not included.")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="layuplab", description="Crago's CLS: composite laminate analysis (CLT + failure + cascade).")
     p.add_argument("--version", action="version", version=f"layuplab {__version__}")
@@ -283,6 +328,25 @@ def main(argv=None) -> int:
     lt.add_argument("--R", type=float, default=1.0, help="required first-ply failure factor (default 1)")
     lt.add_argument("--units", choices=("SI", "US"))
     lt.set_defaults(func=_lightest)
+
+    tb = sub.add_parser("tube", help="thin-walled cantilever tube under torque, axial load and a tip load")
+    tb.add_argument("layup", nargs="?", help="wall laminate (ply 1 = outer surface); omit with --lightest")
+    tb.add_argument("-m", "--material")
+    tb.add_argument("--OD", type=float, required=True, help="outer diameter (mm or in)")
+    tb.add_argument("--L", type=float, required=True, help="length, root to tip")
+    tb.add_argument("--T", type=float, help="torque (N·mm or in·lbf)")
+    tb.add_argument("--P", type=float, help="axial load, tension positive (N or lbf)")
+    tb.add_argument("--V", type=float, help="tip load, downward positive (N or lbf)")
+    tb.add_argument("--x", type=float, default=0.0, help="station from the root (default 0, the root)")
+    tb.add_argument("--stations", type=int, default=72, help="stations around the circumference (default 72)")
+    tb.add_argument("--dT", type=float, help="service minus stress-free temperature")
+    tb.add_argument("-c", "--criterion", choices=CRITERIA)
+    tb.add_argument("--units", choices=("SI", "US"))
+    tb.add_argument("--lightest", action="store_true", help="find the thinnest wall instead of checking one")
+    tb.add_argument("--angles", default="0,45,90")
+    tb.add_argument("--rule10", action="store_true")
+    tb.add_argument("--max-plies", dest="max_plies", type=int, default=60)
+    tb.set_defaults(func=_tube)
 
     args = p.parse_args(argv)
     return args.func(args)

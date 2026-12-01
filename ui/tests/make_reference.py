@@ -106,7 +106,29 @@ for mat, N, M, dT, crit, kw in [
                      "n_plies": r.n_plies, "R": [c.R for c in r.passing], "notation": [c.notation for c in r.passing],
                      "best_by_count": {str(n): c.R for n, c in r.best_by_count.items()}})
 
+# ---- tube (design project geometry and loads, plus a variant)
+from layuplab.tube import TubeGeometry, TubeLoads, check_tube, station_loads  # noqa: E402
+IN, LB = 25.4, 4.4482216152605
+tube = []
+for lay, mat, geo, ld, x, dT, crit in [
+        ("[±45/0_4/90/0_2/±45/0_2]s", "AS4/3501-6 tape (AE project)", (8 * IN, 36 * IN), (275000 * LB * IN, 65000 * LB, 8000 * LB), 0.0, 0.0, "max_strain"),
+        ("[±45/0_4/90/0_2/±45/0_2]s", "AS4/3501-6 tape (AE project)", (8 * IN, 36 * IN), (275000 * LB * IN, -65000 * LB, 8000 * LB), 10 * IN, -155.0, "hashin"),
+        ("[45@B/0_3/45@B/90]2s", "AS4/3501-6 tape (AE project)", (6 * IN, 30 * IN), (50000 * LB * IN, 10000 * LB, 1500 * LB), 0.0, 0.0, "tsai_wu")]:
+    mats = {"B": "AS4/3501-6 cloth (AE project)"} if "@B" in lay else None
+    lam_t = Laminate.from_notation(lay, mat, materials=mats)
+    g, l = TubeGeometry(*geo), TubeLoads(*ld)
+    r = check_tube(lam_t, g, l, Settings(crit), x=x, n=36, dT=dT)
+    tube.append({"layup": lay, "material": mat, "materials": mats, "geom": geo, "loads": ld, "x": x, "dT": dT, "criterion": crit,
+                 "radius": r.radius, "EA": r.EA, "EI": r.EI, "GJ": r.GJ, "tip": r.tip_deflection, "twist": r.tip_twist_deg,
+                 "Nx": [s.Nx for s in r.stations], "Nxy": [s.Nxy for s in r.stations], "R": [s.R for s in r.stations],
+                 "crit_theta": r.critical.theta, "crit_R": r.critical.R, "crit_mode": r.critical.mode})
+from layuplab.design import lightest_layup as _ll  # noqa: E402
+g0, l0 = TubeGeometry(8 * IN, 36 * IN), TubeLoads(275000 * LB * IN, 65000 * LB, 8000 * LB)
+tl = _ll("AS4/3501-6 tape (AE project)", lambda h: station_loads(g0, l0, h, n=12), Settings("max_strain"), angles=(0, 45, 90), max_plies=40)
+tube_lightest = {"n_plies": tl.n_plies, "notation": [c.notation for c in tl.passing], "R": [c.R for c in tl.passing]}
+
 Path(__file__).with_name("reference.json").write_text(json.dumps({"cases": out, "library": lib, "notation": notation,
-                                                                  "micro": micro, "order": order, "lightest": lightest}))
+                                                                  "micro": micro, "order": order, "lightest": lightest,
+                                                                  "tube": tube, "tube_lightest": tube_lightest}))
 print(f"wrote {len(out)} reference cases, {len(lib)} library materials, {len(notation)} notation, "
       f"{len(micro)} micromechanics, {len(order)} order and {len(lightest)} lightest-layup checks")

@@ -390,3 +390,4 @@ tr.crit td { background: #fff7f2; }
 .delta { font-size: 11px; color: var(--ink-3, #718096); margin-left: 4px; white-space: nowrap; }
 tr.muted td { color: var(--ink-3, #718096); }
 @media print { #panel-tools { display: none !important; } }
+tr.crit td { font-weight: 600; background: var(--accent-wash); }

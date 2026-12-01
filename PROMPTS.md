@@ -131,6 +131,33 @@ This log documents how Crago's CLS (working name LayupLab) is built with an AI c
 
 ---
 
+## Session 5 (2026-11-30, late): Design-project tube and NASTRAN-style output (v0.5)
+
+**Prompt (verbatim):**
+> this is close to what im looking for. I would like to have this and  a NATRAN/PATRAN style f.o6 output file for each of these complex structures. I would like to work on the final design project I sent earlier. Hopefully, we can have this software prepared for this specifically by wednesday this week. Once usage resets tonight, I'd like to work soley one the design project just to get the base level hand calculations done as I cant reference this software quite yet. CONCLUSION: modify the software to output a PATRAN/NASTRAN f.06 file, implement the design project necessities into Crago's CLS, once usage resets at 3:00 AM, start working on the hand calculations claude document, showing the base level necessities to solve the design project.
+
+**What made the prompt work:** a clear ordered conclusion with a deadline (Wednesday) and a hand-off time (3:00 AM). The assistant scheduled the hand-calculation start for 3:05 AM so it happens on time, and spent the remaining window on the software.
+
+**Delivered:**
+- Tube module (`tube.py`, CLI `tube`, browser Tools tab): running loads from T, P and V at every station around the circumference; first-ply failure per station and the critical point; EA, EI, GJ, tip deflection and twist; the thinnest wall (multi-station search). Design-project values are the defaults.
+- NASTRAN/PATRAN-style `.f06` for the laminate (Export menu) and for every tube station (Tools tab): MAT8/PCOMP echo in small-field format, equivalent PSHELL/MAT2, QUAD4 forces, layered-composite stresses, strains, failure indices, strength ratios and the ply-failure sequence.
+- Multi-load-case lightest-layup search in Python and the browser. For in-plane loads it uses three unit solves per candidate and one vectorized strength-ratio call, so the many tube stations cost about the same as one.
+
+**Verification performed:**
+- Tube running loads integrate back to P, M, T and V.
+- Section-stiffness and tip formulas match closed forms.
+- The multi-station search agrees with a station-by-station check.
+- 6,449 JavaScript-vs-Python checks, now including tube stations and the tube search.
+- Browser runs of the tube tool and both `.f06` exports, with zero console errors.
+
+**Issues caught during review:**
+1. **The critical station is not always the top.** A test assumed the root's top fiber governs. For a ±45-rich wall the shear flows from torsion and the tip load add on one side, and θ ≈ 45–50° governs. The test was wrong, not the code, and it now checks that the reported station is the minimum over all stations.
+2. **Small-field number formatting.** The first `.f06` printed reals as integers (`274000` in a MAT8 real field) and let 8-character numbers run together. A first fix then picked the shortest form and lost precision (`1.2345678e-5` → `0.000012`). The formatter now keeps a decimal point on every real and picks the most accurate form that fits.
+3. **Python multi-station search too slow** (more than 5 minutes). Re-solving each candidate at every station was replaced by superposing unit-load responses and making one vectorized strength-ratio call (about 25 s).
+4. **Engineering flag for the hand calculations.** With the 350 °F cure, the 90° plies carry about 4,000 µε of residual transverse strain against a 4,530 µε allowable. Under strict first-ply failure, any wall with 90° plies cracks them early in the load (R ≈ 0.1), so the course's design criterion needs to be confirmed.
+
+---
+
 ## Session template
 
 **Goal:**

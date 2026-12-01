@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .analysis import LoadCase, Settings, first_ply_failure
+from .failure import strength_ratio
 from .clt import Laminate, Ply
 from .layup import compact_notation, laminate_family
 
@@ -219,11 +220,15 @@ def _first_pair_negative(seq) -> bool:
     return False
 
 
-def lightest_layup(material, load: LoadCase, settings: Settings | None = None, angles=(0, 45, 90),
+def lightest_layup(material, load, settings: Settings | None = None, angles=(0, 45, 90),
                    balanced: bool = True, allow_odd: bool = True, max_plies: int = 16,
                    required_R: float = 1.0, min_family: float = 0.0, t_ply: float | None = None,
                    top: int = 5, max_evals: int = 60_000) -> LightestSearch:
     """Fewest symmetric plies that carry `load` with first-ply failure R >= required_R.
+
+    load       a LoadCase, a list of LoadCases (R = the smallest over all of them), or a function
+               of laminate thickness h returning such a list (for loads that depend on thickness,
+               such as a tube's running loads at its mid-surface radius)
 
     angles     ply angles to use; ±θ for θ not 0/90 (as balanced pairs when balanced=True)
     allow_odd  allow an odd count with a 0 or 90 ply on the mid-plane
@@ -239,10 +244,12 @@ def lightest_layup(material, load: LoadCase, settings: Settings | None = None, a
     st = settings or Settings()
     mat = get_material(material)
     t = t_ply if t_ply is not None else mat.t_ply
-    if not load.has_mech():
+    loads_at = load if callable(load) else (lambda h, L=(list(load) if isinstance(load, (list, tuple)) else [load]): L)
+    probe = loads_at(t * 2)
+    if not any(c.has_mech() for c in probe):
         raise ValueError("The lightest-layup search needs a mechanical load")
-    in_plane = not any(load.M)
-    mirror_free = load.N[2] == 0 and load.M[2] == 0
+    in_plane = all(not any(c.M) for c in probe)
+    mirror_free = all(c.N[2] == 0 and c.M[2] == 0 for c in probe)
     units = _units(angles, balanced)
     if in_plane:
         units = [u for u in units if not (len(u) == 2 and u[0] < 0)]
@@ -256,9 +263,48 @@ def lightest_layup(material, load: LoadCase, settings: Settings | None = None, a
             ply_cache[a] = Ply(a, mat, t)
         return ply_cache[a]
 
-    def evaluate(angles_full):
+    def fast_in_plane_R(lam, cases):
+        """Smallest R over many in-plane load cases for a symmetric laminate in one vectorized call.
+
+        With B = 0 and M = 0 the strain is uniform through the thickness, so every ply of one angle
+        has the same stresses, and they are linear in (Nx, Ny, Nxy). Three unit solves give every
+        case; the same strength_ratio routine as first_ply_failure gives identical R values.
+        """
+        reps = list({p.angle: k for k, p in enumerate(lam.plies)}.values())
+        dT, dC = cases[0].dT, cases[0].dC
+        r0 = lam.solve(dT=dT, dC=dC)
+        units = [lam.solve(N=tuple(1.0 if i == j else 0.0 for i in range(3))) for j in range(3)]
+        Ns = np.array([c.N for c in cases])                       # (m, 3)
+        S0, E0, S1, E1 = [], [], [], []
+        for k in reps:
+            s_u = np.array([u.plies[k].stress_12[1] for u in units])   # (3 load comps, 3 stress comps)
+            e_u = np.array([u.plies[k].strain_12[1] for u in units])
+            S1.append(Ns @ s_u); E1.append(Ns @ e_u)
+            S0.append(np.repeat(r0.plies[k].stress_12[1][None, :], len(cases), 0))
+            E0.append(np.repeat(r0.plies[k].strain_12[1][None, :], len(cases), 0))
+        R = strength_ratio(st.criterion, np.vstack(S0), np.vstack(S1), np.vstack(E0), np.vstack(E1), mat,
+                           frozenset(), st.f12, st.hashin_alpha)
+        R = R.reshape(len(reps), len(cases))
+        worst_case = int(np.argmin(R.min(axis=0)))
+        return float(R.min()), worst_case
+
+    uniform_env = len({(c.dT, c.dC) for c in probe}) == 1
+
+    def evaluate(angles_full, cases):
         lam = Laminate([ply(a) for a in angles_full])
-        R, crit, _ = first_ply_failure(lam, load, st.criterion, f12=st.f12, hashin_alpha=st.hashin_alpha)
+        if in_plane and uniform_env and len(cases) > 1:
+            R, w = fast_in_plane_R(lam, cases)
+            Rw, crit, _ = first_ply_failure(lam, cases[w], st.criterion, f12=st.f12, hashin_alpha=st.hashin_alpha)
+            return LayupCandidate(list(angles_full), compact_notation(angles_full), float(Rw),
+                                  crit[0].mode if crit else "", sorted({p.ply for p in crit}), laminate_family(angles_full))
+        best = None
+        for c in cases:
+            if not c.has_mech():
+                continue
+            R, crit, _ = first_ply_failure(lam, c, st.criterion, f12=st.f12, hashin_alpha=st.hashin_alpha)
+            if best is None or R < best[0]:
+                best = (R, crit)
+        R, crit = best
         return LayupCandidate(list(angles_full), compact_notation(angles_full), float(R),
                               crit[0].mode if crit else "", sorted({p.ply for p in crit}), laminate_family(angles_full))
 
@@ -269,6 +315,7 @@ def lightest_layup(material, load: LoadCase, settings: Settings | None = None, a
         if not options:
             continue
         halves = (_rep_order(c, units) for c in _compositions(sizes, half)) if in_plane else _sequences(units, half)
+        cases = loads_at(n * t)
         passing = []
         for seq in halves:
             if mirror_free and not in_plane and _first_pair_negative(seq):
@@ -282,7 +329,7 @@ def lightest_layup(material, load: LoadCase, settings: Settings | None = None, a
                 if evaluated >= max_evals:
                     return LightestSearch(None, [], best_by_count, evaluated, required_R, in_plane, True, n - 1)
                 evaluated += 1
-                c = evaluate(angles_full)
+                c = evaluate(angles_full, cases)
                 if n not in best_by_count or c.R > best_by_count[n].R:
                     best_by_count[n] = c
                 if c.R >= required_R * (1 - 1e-12):
