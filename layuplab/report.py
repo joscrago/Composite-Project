@@ -14,9 +14,9 @@ import numpy as np  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .analysis import AnalysisResult  # noqa: E402
-from .failure import CRITERION_NAMES, MODE_NAMES  # noqa: E402
+from .failure import CRITERION_NAMES, MODE_NAMES, mode_label  # noqa: E402
 from .layup import format_layup  # noqa: E402
-from .materials import Units  # noqa: E402
+from .materials import LB_IN3, Units  # noqa: E402
 
 # Reference palette (dataviz skill, light mode)
 C1, C2, C3 = "#257de0", "#f47230", "#00b894"
@@ -66,6 +66,7 @@ def plot_stack(res: AnalysisResult, units: Units):
     n = len(lam.plies)
     states = res.progressive.final_state if res.progressive else ["intact"] * n
     W = 10.0
+    multi = len({p.tag for p in lam.plies}) > 1
     fig, ax = plt.subplots(figsize=(6.0, 6.0 * (n + 1.2) / 17.5 + 0.3))
     for k, p in enumerate(lam.plies):
         r = n - 1 - k                      # ply 1 drawn on top
@@ -76,15 +77,20 @@ def plot_stack(res: AnalysisResult, units: Units):
         for xc in np.arange(0.55, W - 0.2, 0.9):
             ax.plot([xc - dx, xc + dx], [r + 0.5 - dy, r + 0.5 + dy], color=col, lw=1.5,
                     solid_capstyle="round")
+            if p.material.is_fabric:       # fill yarns: short strokes at +90° to the warp
+                ax.plot([xc + dy * 0.7, xc - dy * 0.7], [r + 0.5 - dx * 0.7, r + 0.5 + dx * 0.7], color=col,
+                        lw=0.9, alpha=0.55, solid_capstyle="round")
         lab = f"{k + 1}:  {p.angle:+g}°" if p.angle else f"{k + 1}:  0°"
+        if multi:
+            lab += f"  {p.tag}"
         ax.text(W + 0.35, r + 0.5, lab, va="center", ha="left", color=INK, fontsize=8)
         if states[k] != "intact":
-            ax.text(W + 2.9, r + 0.5, "✕ fiber failed" if states[k] == "fiber failed" else "≈ matrix cracked",
+            ax.text(W + (3.5 if multi else 2.9), r + 0.5, "✕ fiber failed" if states[k] == "fiber failed" else "≈ matrix cracked",
                     va="center", ha="left", color=INK2, fontsize=7.5)
     ax.plot([-0.15, W + 0.15], [n / 2, n / 2], color=INK2, lw=0.8, ls=(0, (4, 3)))
     ax.text(-0.3, n / 2, "mid-plane", ha="right", va="center", fontsize=7, color=INK2)
     ax.text(-0.3, n - 0.5, "top\n(z = −h/2)", ha="right", va="center", fontsize=7, color=INK2)
-    ax.set_xlim(-2.6, W + 6.8)
+    ax.set_xlim(-2.6, W + (7.4 if multi else 6.8))
     ax.set_ylim(-0.1, n + 0.1)
     ax.set_aspect("equal")
     ax.axis("off")
@@ -296,7 +302,8 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
     # ---------------- summary cards
     flags = [k for k in ("symmetric", "balanced", "quasi_isotropic", "cross_ply", "angle_ply") if cls[k]]
     E.append(f"<p><b>Layup</b> <code>{html.escape(lam.notation)}</code> → "
-             f"<code>[{format_layup(lam.angles)}]</code> &nbsp; <b>Material</b> {html.escape(mat0.name)}</p>")
+             f"<code>[{format_layup(lam.angles)}]</code> &nbsp; <b>Material</b> "
+             f"{html.escape(_materials_str(lam))}</p>")
     E.append("<p>" + "".join(f'<span class="tag">{f.replace("_", "-")}</span>' for f in flags) + "</p>")
     for w in cls["warnings"]:
         E.append(f'<div class="warn">⚠ {html.escape(w)}</div>')
@@ -326,23 +333,33 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
 
     # ---------------- material
     E.append("<h2>1 · Lamina (ply) properties</h2>")
-    mats = {id(p.material): p.material for p in lam.plies}
-    for m in mats.values():
+    by_tag = {}
+    for p in lam.plies:
+        by_tag.setdefault(p.tag, p.material)
+    dens = (1.0, "g/cm³") if u.system == "SI" else (1 / LB_IN3, "lb/in³")
+    for tag, m in sorted(by_tag.items()):
+        allow = list(m.strain_allowables.values())
+        from_str = " (strength ÷ modulus)" if m.e1t is None else ""
         rows = [
+            ["Form", "Woven fabric (1 = warp, 2 = fill)" if m.is_fabric else "Unidirectional tape"],
             ["E₁ / E₂ / G₁₂", f"{_fmt(m.E1 * mf)} / {_fmt(m.E2 * mf)} / {_fmt(m.G12 * mf)} {mu}"],
             ["ν₁₂ / ν₂₁", f"{_fmt(m.nu12)} / {_fmt(m.nu21)}"],
             ["Xt / Xc", f"{_fmt(m.Xt * sf)} / {_fmt(m.Xc * sf)} {su}"],
             ["Yt / Yc", f"{_fmt(m.Yt * sf)} / {_fmt(m.Yc * sf)} {su}"],
             ["S₁₂", f"{_fmt(m.S * sf)} {su}"],
+            ["Strain allowables ε₁t / ε₁c / ε₂t / ε₂c / γ₁₂",
+             " / ".join(f"{a * 1e6:,.0f}" for a in allow) + " µε" + from_str],
             ["α₁ / α₂", f"{_fmt(m.alpha1 * cf)} / {_fmt(m.alpha2 * cf)} {cu}"],
             ["β₁ / β₂", f"{_fmt(m.beta1)} / {_fmt(m.beta2)}"],
             ["Ply thickness", f"{_fmt(m.t_ply * lf)} {lu}"],
-            ["Density / Vf", f"{_fmt(m.density)} g/cm³ / {_fmt(m.Vf)}"],
+            ["Density / Vf", (f"{_fmt(m.density * dens[0])} {dens[1]}" if m.density else "—")
+             + f" / {_fmt(m.Vf) if m.Vf else '—'}"],
             ["Source", html.escape(m.source + (" — " + m.note if m.note else ""))],
         ]
-        E.append(f"<h3>{html.escape(m.name)}</h3>" + _table(["Property", "Value"], rows, left_cols=(0, 1)))
+        head = f"Material {tag}: {m.name}" if len(by_tag) > 1 else m.name
+        E.append(f"<h3>{html.escape(head)}</h3>" + _table(["Property", "Value"], rows, left_cols=(0, 1)))
         Q = m.Q()
-        E.append("<h3>Reduced stiffness [Q] (" + mu + ")</h3>" + _matrix(Q, mf))
+        E.append(f"<h3>Reduced stiffness [Q]{f' of {tag}' if len(by_tag) > 1 else ''} ({mu})</h3>" + _matrix(Q, mf))
 
     # ---------------- laminate properties
     c = res.constants
@@ -400,7 +417,7 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
         rows.append([f"{p.index}", f"{p.angle:g}°", ps.location or "—",
                      _fmt(sx[0]), _fmt(sx[1]), _fmt(sx[2]), _fmt(s12[0]), _fmt(s12[1]), _fmt(s12[2]),
                      _fmt(e12[0]), _fmt(e12[1]), _fmt(e12[2]), _fmt(ps.fi_applied, 3), _fmt(ps.R, 4),
-                     MODE_NAMES.get(ps.mode, "—")])
+                     mode_label(ps.mode, lam.plies[p.index - 1].material.is_fabric) if ps.mode else "—"])
     E.append(_table(["Ply", "θ", "at", f"σx", f"σy", f"τxy", "σ₁", "σ₂", "τ₁₂", "ε₁ µε", "ε₂ µε", "γ₁₂ µε",
                      "FI", "R", "Mode"], rows, left_cols=(14,)))
     E.append(f'<p class="small">Stresses in {su}. Strains are mechanical (stress-producing) strains in material axes. '
@@ -496,6 +513,16 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
             f"<style>{CSS}</style></head><body><main>{body}</main></body></html>")
 
 
+def _materials_str(lam) -> str:
+    """'name' for one material, 'A = name; B = name' when plies are tagged with several."""
+    by_tag = {}
+    for p in lam.plies:
+        by_tag.setdefault(p.tag, p.material.name)
+    if len(by_tag) == 1:
+        return next(iter(by_tag.values()))
+    return "; ".join(f"{t} = {n}" for t, n in sorted(by_tag.items()))
+
+
 # ===================================================================== console
 def to_text(res: AnalysisResult, units: Units | None = None) -> str:
     u = units or Units("SI")
@@ -503,7 +530,7 @@ def to_text(res: AnalysisResult, units: Units | None = None) -> str:
     sf, su = u.stress; mf, mu = u.modulus; lf, lu = u.length; cf, cu = u.cte
     L = []
     L.append(f"LayupLab v{__version__}  |  {lam.notation}  ->  [{format_layup(lam.angles)}]")
-    L.append(f"Material: {lam.plies[0].material.name}   plies: {cls['n_plies']}   h = {_fmt(lam.h * lf)} {lu}")
+    L.append(f"Material: {_materials_str(lam)}   plies: {cls['n_plies']}   h = {_fmt(lam.h * lf)} {lu}")
     L.append("Flags: " + ", ".join(k for k in ("symmetric", "balanced", "quasi_isotropic", "cross_ply", "angle_ply") if cls[k]))
     for w in cls["warnings"]:
         L.append("  ! " + w)
@@ -511,11 +538,12 @@ def to_text(res: AnalysisResult, units: Units | None = None) -> str:
              f"nuxy={_fmt(c['nuxy'])}  alpha_x={_fmt(res.thermal['alpha_x'] * cf)} alpha_y={_fmt(res.thermal['alpha_y'] * cf)} {cu}")
     L.append(f"Load: {_load_str(res, 1.0, u)}   dT={_fmt(res.load.dT * u.dtemp[0])} {u.dtemp[1]}")
     L.append("")
-    L.append(f"{'ply':>3} {'angle':>6} {'s1':>9} {'s2':>9} {'t12':>9} {'FI':>7} {'R':>8}  mode  [{su}, {CRITERION_NAMES[res.settings.criterion]}]")
+    multi = len({p.tag for p in lam.plies}) > 1
+    L.append(f"{'ply':>3} {'angle':>6}{' mat' if multi else ''} {'s1':>9} {'s2':>9} {'t12':>9} {'FI':>7} {'R':>8}  mode  [{su}, {CRITERION_NAMES[res.settings.criterion]}]")
     loc_i = {"top": 0, "mid": 1, "bottom": 2}
     for p, ps in zip(res.applied.plies, res.ply_strengths):
         s = p.stress_12[loc_i.get(ps.location, 0)] * sf
-        L.append(f"{p.index:>3} {p.angle:>6g} {s[0]:>9.2f} {s[1]:>9.2f} {s[2]:>9.2f} {ps.fi_applied:>7.3f} "
+        L.append(f"{p.index:>3} {p.angle:>6g}{'   ' + lam.plies[p.index - 1].tag if multi else ''} {s[0]:>9.2f} {s[1]:>9.2f} {s[2]:>9.2f} {ps.fi_applied:>7.3f} "
                  f"{_fmt(ps.R, 4):>8}  {ps.mode}")
     if res.comparison:
         L.append("")

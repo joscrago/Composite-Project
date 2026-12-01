@@ -1,7 +1,9 @@
 // Cross-validate the browser engine (ui/src/engine.js) against Python reference results.
 // Usage: python ui/tests/make_reference.py && node ui/tests/validate_engine.js
+globalThis.LL_LIBRARY_DATA = require("../../layuplab/data/materials.json");
 const LL = require("../src/engine.js");
-const ref = require("./reference.json");
+const REF = require("./reference.json");
+const ref = REF.cases;
 let checks = 0, fails = 0;
 function close(a, b, rtol, scale, what) {
   checks++;
@@ -14,9 +16,19 @@ function close(a, b, rtol, scale, what) {
   if (Math.abs(a - b) > tol) { fails++; console.log("FAIL", what, a, b); }
 }
 function same(a, b, what) { checks++; if (JSON.stringify(a) !== JSON.stringify(b)) { fails++; console.log("FAIL", what, JSON.stringify(a), JSON.stringify(b)); } }
+// library: same materials after unit conversion
+for (const [k, m] of Object.entries(REF.library)) {
+  const j = LL.LIBRARY[k];
+  checks++; if (!j) { fails++; console.log("FAIL missing library material", k); continue; }
+  for (const [f, v] of Object.entries(m)) {
+    if (typeof v === "string") same(j[f], v, `lib ${k} ${f}`);
+    else close(j[f] ?? null, v, 1e-12, 1e-15, `lib ${k} ${f}`);
+  }
+}
 for (const c of ref) {
   const tag = `${c.layup} ${c.material}`;
-  const lam = LL.fromNotation(c.layup, LL.LIBRARY[c.material]);
+  const mats = {}; for (const [t, key] of Object.entries(c.materials || {})) mats[t] = LL.LIBRARY[key];
+  const lam = LL.fromNotation(c.layup, LL.LIBRARY[c.material], null, mats);
   const sA = Math.max(...c.A.flat().map(Math.abs)), sD = Math.max(...c.D.flat().map(Math.abs));
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     close(lam.A[i][j], c.A[i][j], 1e-10, sA, tag + ` A${i}${j}`);

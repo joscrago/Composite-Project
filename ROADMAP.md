@@ -17,16 +17,31 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Interlaminar shear from Qx/Qy (course derivation) and free-edge σz sign indicator
 - [x] Design-guideline checks (symmetry, balance, 10% rule, blocking, 0/90 jumps, D16/D26, bolted-joint 40/50/10)
 
+## Phase 0.3: Materials ✅ (done)
+- [x] Shared material library (`layuplab/data/materials.json`): AE project AS4/3501-6 tape and cloth, plus carbon, glass and aramid tapes and fabrics (14 entries, sources recorded per entry)
+- [x] Material records in SI or US units, read and written by both the CLI and the app; user material folders for the CLI; "My materials" with import/export in the app
+- [x] Per-ply material tags (`[45@B/0_3/90]s`) for tape/cloth hybrids, each material with its own ply thickness
+- [x] Full property entry in the app (stiffness, strengths, strain allowables, CTE, CME, thickness, density)
+- [x] Woven-fabric plies: warp/fill failure labels, weave drawn in the ply stack, fabric counted toward both directions in the 10% rule
+
+## Design project: AS4/3501-6 cantilever tube (due 2026-12-10)
+- [ ] Tube module: running loads N and M around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; check every station with the laminate tools
+- [ ] Shell buckling (torsion, axial, bending) with the knockdown factors used in class
+- [ ] Region sizing and ply drops along the length; minimum gauge and drop rules from class
+- [ ] Mass and margin summary for the write-up
+- [ ] Confirm the cloth ply thickness (0.0077 in assumed) and densities with the course data
+
 ## Phase 1 (weeks 1–2): Match the course and your own data
 - [ ] Reconcile the remaining conventions with the AE 709 failure-analysis homework (Tsai–Wu F12, degradation factors used in class).
 - [ ] Reproduce 3–5 graded homework problems exactly; add them as regression tests (`tests/test_homework.py`).
-- [ ] Add the DBF team's real materials: 3K 2×2 twill carbon/epoxy wet layup and 6781 S2-glass. Use a woven-ply model (E₁ ≈ E₂) and resin datasheet properties through `micromechanics.py`.
+- [ ] Add the remaining homework materials (send the property sheets) and the DBF team's real materials: 3K 2×2 twill carbon/epoxy wet layup and 6781 S2-glass. The woven-ply model now exists; resin datasheet properties can go through `micromechanics.py`.
 - [ ] Cross-check the IM7/8552 entry against NCAMP B-basis data.
 
 ## Phase 2 (weeks 3–4): Better physics
 - [ ] In-situ transverse and shear strengths (thin embedded plies are stronger), which fixes the over-predicted cure-stress penalty
 - [ ] Puck and LaRC03/04 criteria (fracture-plane angle for matrix compression)
 - [ ] Partial-degradation and Camanho–Matthews style degradation options; compare against total discount
+- [ ] Fabric-specific degradation (a warp or fill failure keeps the other direction), instead of the tape ply-discount rules
 - [ ] Temperature-dependent properties (hot/wet allowables)
 - [ ] Simply-supported plate bending and buckling from D (Navier series), since composite panels usually buckle before material failure
 - [ ] Interlaminar stress estimate at free edges (approximate) to back the delamination heuristic with numbers
@@ -36,6 +51,7 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [ ] Hot/wet knockdowns of matrix-dominated properties (from the Environmental Effects notes)
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)
+- [ ] Geometry import for non-circular sections and other shapes (section file → running loads per station)
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)
 
 ## Phase 4 (weeks 7–8): Verification and presentation

@@ -20,7 +20,8 @@ from .analysis import LoadCase, Settings, analyze
 from .clt import Laminate
 from .failure import CRITERIA
 from .layup import format_layup, parse_layup
-from .materials import LIBRARY, Units, get_material
+from .materials import (LIBRARY, Units, get_material, material_to_record, user_material_dirs,
+                        user_materials)
 from .report import to_html, to_json, to_text
 
 
@@ -43,7 +44,14 @@ def _analyze(args) -> int:
     t_ply = pick("t_ply")
     if t_ply is not None:
         t_ply = float(t_ply) / units.length[0]
-    lam = Laminate.from_notation(layup, mat, t_ply=t_ply)
+    tagged = dict(cfg.get("materials", {}))
+    for spec in (args.mat or []):
+        if "=" not in spec:
+            print(f"error: --mat expects TAG=MATERIAL, got {spec!r}", file=sys.stderr)
+            return 2
+        k, v = spec.split("=", 1)
+        tagged[k.strip().upper()] = v.strip()
+    lam = Laminate.from_notation(layup, mat, t_ply=t_ply, materials=tagged)
 
     N = [units.to_internal_force_res(float(pick(k, 0.0))) for k in ("Nx", "Ny", "Nxy")]
     M = [units.to_internal_moment_res(float(pick(k, 0.0))) for k in ("Mx", "My", "Mxy")]
@@ -65,11 +73,32 @@ def _analyze(args) -> int:
 
 
 def _materials(args) -> int:
-    for k, m in LIBRARY.items():
-        print(f"{k:16s} E1={m.E1 / 1e3:6.1f} E2={m.E2 / 1e3:5.2f} G12={m.G12 / 1e3:5.2f} GPa  "
-              f"Xt/Xc={m.Xt:g}/{m.Xc:g} Yt/Yc={m.Yt:g}/{m.Yc:g} S={m.S:g} MPa  "
-              f"a1/a2={m.alpha1 * 1e6:g}/{m.alpha2 * 1e6:g} ue/C  t={m.t_ply} mm")
-        print(f"{'':16s} source: {m.source}")
+    if args.show:
+        m = get_material(args.show)
+        print(json.dumps(material_to_record(m, args.units or "SI"), indent=2))
+        return 0
+    u = Units(args.units or "SI")
+    mf, mu = u.modulus
+    sf, su = u.stress
+    lf, lu = u.length
+    groups = {}
+    allm = dict(LIBRARY)
+    for k, m in user_materials().items():
+        allm.setdefault(k, m)
+    for k, m in allm.items():
+        groups.setdefault(m.category or "other", []).append((k, m))
+    for cat in ("course", "carbon", "glass", "aramid", "other"):
+        if cat not in groups:
+            continue
+        print(f"\n{cat.upper()}")
+        for k, m in groups[cat]:
+            print(f"  {k:31s} {m.form:6s} E1/E2/G12 = {m.E1 * mf:.4g}/{m.E2 * mf:.4g}/{m.G12 * mf:.3g} {mu}   "
+                  f"Xt/Xc/Yt/Yc/S = {m.Xt * sf:.4g}/{m.Xc * sf:.4g}/{m.Yt * sf:.3g}/{m.Yc * sf:.3g}/{m.S * sf:.3g} {su}   "
+                  f"t = {m.t_ply * lf:.4g} {lu}")
+    dirs = user_material_dirs()
+    print("\nYour material folders: " + (", ".join(map(str, dirs)) if dirs else
+          "none yet (create ~/.layuplab/materials or ./materials and put .json files there)"))
+    print("Template: layuplab materials --show 'AS4/3501-6 tape (AE project)' --units US > my_material.json")
     return 0
 
 
@@ -88,6 +117,8 @@ def main(argv=None) -> int:
     a.add_argument("layup", nargs="?", help='stacking sequence, e.g. "[0/±45/90]s"')
     a.add_argument("-m", "--material", help=f"library key ({', '.join(LIBRARY)}) or a .json file")
     a.add_argument("--t-ply", dest="t_ply", type=float, help="ply thickness (mm, or in with --units US)")
+    a.add_argument("--mat", action="append", metavar="TAG=MATERIAL",
+                   help="material for plies tagged @TAG in the layup, e.g. --mat B='AS4/3501-6 cloth (AE project)'")
     for k in ("Nx", "Ny", "Nxy"):
         a.add_argument(f"--{k}", type=float, help="force resultant (N/mm or lbf/in)")
     for k in ("Mx", "My", "Mxy"):
@@ -106,7 +137,9 @@ def main(argv=None) -> int:
     a.add_argument("--config", help="JSON file with any of the options above")
     a.set_defaults(func=_analyze)
 
-    m = sub.add_parser("materials", help="list library materials")
+    m = sub.add_parser("materials", help="list library and user materials, or print one as a JSON file")
+    m.add_argument("--show", metavar="KEY", help="print this material as a JSON record (a template for your own)")
+    m.add_argument("--units", choices=("SI", "US"))
     m.set_defaults(func=_materials)
 
     q = sub.add_parser("parse", help="expand a stacking-sequence string")

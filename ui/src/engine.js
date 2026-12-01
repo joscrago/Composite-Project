@@ -38,24 +38,47 @@
   const maxAbs = a => a.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
 
   // ------------------------------------------------------------------ materials
-  const GPa = 1000, u = 1e-6;
-  const LIBRARY = {
-    "T300/5208": { name: "T300/5208 carbon/epoxy", E1: 181 * GPa, E2: 10.3 * GPa, G12: 7.17 * GPa, nu12: 0.28,
-      Xt: 1500, Xc: 1500, Yt: 40, Yc: 246, S: 68, alpha1: 0.02 * u, alpha2: 22.5 * u, beta1: 0, beta2: 0.6,
-      t_ply: 0.125, density: 1.6, Vf: 0.70, source: "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1" },
-    "AS/3501": { name: "AS/3501 carbon/epoxy", E1: 138 * GPa, E2: 8.96 * GPa, G12: 7.1 * GPa, nu12: 0.30,
-      Xt: 1447, Xc: 1447, Yt: 51.7, Yc: 206, S: 93, alpha1: -0.3 * u, alpha2: 28.1 * u, beta1: 0, beta2: 0,
-      t_ply: 0.125, density: 1.6, Vf: 0.66, source: "Tsai & Hahn (1980)" },
-    "IM7/8552": { name: "IM7/8552 carbon/epoxy (UD tape)", E1: 171.42 * GPa, E2: 9.08 * GPa, G12: 5.29 * GPa, nu12: 0.32,
-      Xt: 2323.5, Xc: 1200.1, Yt: 62.3, Yc: 199.8, S: 92.3, alpha1: -5.5 * u, alpha2: 25.8 * u, beta1: 0, beta2: 0,
-      t_ply: 0.131, density: 1.57, Vf: 0.57, source: "Camanho et al. (2007) typical values; cross-check against NCAMP CAM-RP-2009-015" },
-    "E-glass/epoxy": { name: "E-glass/epoxy (Scotchply 1002)", E1: 38.6 * GPa, E2: 8.27 * GPa, G12: 4.14 * GPa, nu12: 0.26,
-      Xt: 1062, Xc: 610, Yt: 31, Yc: 118, S: 72, alpha1: 8.6 * u, alpha2: 22.1 * u, beta1: 0, beta2: 0.6,
-      t_ply: 0.125, density: 1.8, Vf: 0.45, source: "Tsai & Hahn (1980); Kaw, Mechanics of Composite Materials 2e, Table 2.1" },
-    "Kevlar49/epoxy": { name: "Kevlar 49/epoxy", E1: 76 * GPa, E2: 5.5 * GPa, G12: 2.3 * GPa, nu12: 0.34,
-      Xt: 1400, Xc: 235, Yt: 12, Yc: 53, S: 34, alpha1: -4.0 * u, alpha2: 79.0 * u, beta1: 0, beta2: 0,
-      t_ply: 0.125, density: 1.38, Vf: 0.60, source: "Tsai & Hahn (1980)" },
-  };
+  // ---- material records (shared with Python: layuplab/data/materials.json) ----
+  const MSI = 6894.757, KSI = 6.894757, INCH = 25.4, LB_IN3 = 27.679905;
+  const TO_INT = { SI: { mod: 1000, str: 1, len: 1, cte: 1e-6, eps: 1e-6, rho: 1 },
+                   US: { mod: MSI, str: KSI, len: INCH, cte: 1e-6 * 9 / 5, eps: 1e-6, rho: LB_IN3 } };
+  const FIELD_KIND = { E1: "mod", E2: "mod", G12: "mod", Xt: "str", Xc: "str", Yt: "str", Yc: "str", S: "str", S23: "str",
+    e1t: "eps", e1c: "eps", e2t: "eps", e2c: "eps", g12u: "eps", alpha1: "cte", alpha2: "cte", t_ply: "len", density: "rho" };
+  const MAGNITUDE = new Set(["Xc", "Yc", "e1c", "e2c", "Xt", "Yt", "S", "S23", "e1t", "e2t", "g12u"]);
+  const REQUIRED = ["E1", "E2", "G12", "nu12", "Xt", "Xc", "Yt", "Yc", "S"];
+  function materialFromRecord(rec) {
+    const units = String(rec.units || "SI").toUpperCase();
+    if (!TO_INT[units]) throw new Error(`units must be SI or US, got ${rec.units}`);
+    const f = TO_INT[units], m = { beta1: 0, beta2: 0, alpha1: 0, alpha2: 0, form: "UD", category: "other" };
+    for (const [k, v0] of Object.entries(rec)) {
+      if (k === "units" || k === "format") continue;
+      let v = v0;
+      if (FIELD_KIND[k] && v !== null && v !== undefined && v !== "") {
+        v = Number(v) * f[FIELD_KIND[k]];
+        if (MAGNITUDE.has(k)) v = Math.abs(v);
+      }
+      if (v !== null && v !== undefined && v !== "") m[k] = v;
+    }
+    for (const r of REQUIRED) if (!(isFinite(m[r]) && (r === "nu12" ? m[r] >= 0 : m[r] > 0))) throw new Error(`Material is missing ${r}`);
+    m.name = m.name || m.key || "custom material";
+    m.key = m.key || m.name;
+    if (!(m.t_ply > 0)) m.t_ply = 0.125;
+    return m;
+  }
+  function materialToRecord(m, units = "SI") {
+    const f = TO_INT[units], rec = { format: "layuplab-material/1", key: m.key || m.name, name: m.name, category: m.category || "other", form: m.form || "UD", units };
+    for (const k of ["E1", "E2", "G12", "nu12", "Xt", "Xc", "Yt", "Yc", "S", "S23", "e1t", "e1c", "e2t", "e2c", "g12u", "alpha1", "alpha2", "beta1", "beta2", "t_ply", "density", "Vf"]) {
+      let v = m[k]; if (v === null || v === undefined || !isFinite(v)) continue;
+      if (FIELD_KIND[k]) v /= f[FIELD_KIND[k]];
+      rec[k] = Number(Number(v).toPrecision(9));
+    }
+    rec.source = m.source || ""; if (m.note) rec.note = m.note;
+    return rec;
+  }
+  const LIBRARY = {};
+  const LIB_DATA = root.LL_LIBRARY_DATA;
+  if (LIB_DATA && LIB_DATA.materials) LIB_DATA.materials.forEach(r => { const m = materialFromRecord(r); LIBRARY[m.key] = m; });
+  const isFabric = m => String(m && m.form || "").toLowerCase() === "fabric";
   const nu21 = m => m.nu12 * m.E2 / m.E1;
   function Qmat(m) {
     const d = 1 - m.nu12 * nu21(m);
@@ -110,11 +133,19 @@
       if (this.s.slice(this.i, this.i + 3).toLowerCase() === "bar") { this.i += 3; return true; }
       return false;
     }
+    tag() {
+      if (this.peek() !== "@") return null;
+      this.i++;
+      const m = /^[A-Za-z][A-Za-z0-9_]*/.exec(this.s.slice(this.i));
+      if (!m) throw new LayupError(`Expected a material tag after '@' at position ${this.i + 1}`);
+      this.i += m[0].length; return m[0].toUpperCase();
+    }
     seq() { let out = this.item(); while (this.peek() === "/" || this.peek() === ",") { this.i++; out = out.concat(this.item()); } return out; }
     item() {
       if (this.peek() === "(") {
-        this.i++; const inner = this.seq(); this.eat(")"); const n = this.count(true);
+        this.i++; let inner = this.seq(); this.eat(")"); const n = this.count(true); const t = this.tag();
         if (inner.some(p => p[1])) throw new LayupError("A mid-plane (bar) ply cannot be inside a repeated group");
+        if (t) inner = inner.map(p => [p[0], p[1], p[2] || t]);
         let out = []; for (let k = 0; k < n; k++) out = out.concat(inner); return out;
       }
       return this.ply();
@@ -126,14 +157,15 @@
       let isBar = this.bar();
       const n = this.count(false);
       if (this.bar()) isBar = true;
+      const t = this.tag();
       const unit = sign === "±" ? [a, -a] : sign === "∓" ? [-a, a] : sign === "-" ? [-a] : [a];
       if (isBar && (unit.length !== 1 || n !== 1)) throw new LayupError("Only a single ply can carry the mid-plane bar");
-      let out = []; for (let k = 0; k < n; k++) out = out.concat(unit.map(x => [x, isBar])); return out;
+      let out = []; for (let k = 0; k < n; k++) out = out.concat(unit.map(x => [x, isBar, t])); return out;
     }
   }
   function wrap(a) { a = ((a + 90) % 180 + 180) % 180 - 90; if (a === -90) a = 90; return a === 0 ? 0 : a; }
-  function parseLayup(text) {
-    if (Array.isArray(text)) return text.map(Number);
+  function parseLayupTagged(text) {
+    if (Array.isArray(text)) return text.map(a => (Array.isArray(a) ? [Number(a[0]), a[1] || null] : [Number(a), null]));
     const s = normalize(String(text));
     if (!s) throw new LayupError("Enter a stacking sequence, for example [0/±45/90]s");
     const p = new Parser(s);
@@ -141,7 +173,7 @@
       const plies = p.seq();
       if (p.i !== s.length) throw new LayupError(`Unexpected '${s.slice(p.i)}'`);
       if (plies.some(q => q[1])) throw new LayupError("A mid-plane bar needs symmetric notation, e.g. [0/45/90bar]s");
-      return plies.map(q => wrap(q[0]));
+      return plies.map(q => [wrap(q[0]), q[2] || null]);
     }
     p.eat("[");
     const plies = p.seq();
@@ -157,17 +189,18 @@
       if (bars.length > 1 || bars[0] !== plies.length - 1) throw new LayupError("The bar (mid-plane) ply must be the last ply inside the brackets");
       if (nb !== 1 || na !== 1) throw new LayupError("Repeat counts cannot be combined with a mid-plane bar ply");
     }
-    const ang = plies.map(q => q[0]);
+    const items = plies.map(q => [q[0], q[2] || null]);
     let full;
-    if (bars.length) { const half = ang.slice(0, -1); full = half.concat([ang[ang.length - 1]], half.slice().reverse()); }
+    if (bars.length) { const half = items.slice(0, -1); full = half.concat([items[items.length - 1]], half.slice().reverse()); }
     else {
-      full = []; for (let k = 0; k < nb; k++) full = full.concat(ang);
+      full = []; for (let k = 0; k < nb; k++) full = full.concat(items);
       if (sym) full = full.concat(full.slice().reverse());
       let f2 = []; for (let k = 0; k < na; k++) f2 = f2.concat(full); full = f2;
     }
     if (full.length > 400) throw new LayupError("More than 400 plies — check the repeat counts");
-    return full.map(wrap);
+    return full.map(q => [wrap(q[0]), q[1]]);
   }
+  const parseLayup = text => parseLayupTagged(text).map(q => q[0]);
   const fmtAngle = a => (Number.isInteger(a) ? String(a) : String(+a.toFixed(4)));
   const formatLayup = angles => angles.map(fmtAngle).join("/");
 
@@ -202,11 +235,20 @@
     const ABD = [0, 1, 2].map(i => A[i].concat(B[i])).concat([0, 1, 2].map(i => B[i].concat(D[i])));
     return { plies, notation: notation || `[${formatLayup(plies.map(p => p.angle))}]`, h, z, A, B, D, ABD, abd: inv(ABD) };
   }
-  function fromNotation(notation, mat, tPly) {
-    const angles = parseLayup(notation);
-    const t = tPly != null ? tPly : mat.t_ply;
+  // materials: { B: lamina, C: lamina } for plies tagged @B, @C; untagged (or @A) plies use mat
+  function fromNotation(notation, mat, tPly, materials) {
+    const tagged = {}; for (const [k, v] of Object.entries(materials || {})) tagged[k.toUpperCase()] = v;
     const cache = {};
-    const plies = angles.map(a => (cache[a] = cache[a] || makePly(a, mat, t)));
+    const plies = parseLayupTagged(notation).map(([a, tag]) => {
+      let m, t, key;
+      if (tag === null || (tag === "A" && !tagged.A)) { m = mat; t = tPly != null ? tPly : mat.t_ply; key = "A"; }
+      else if (tagged[tag]) { m = tagged[tag]; t = m.t_ply; key = tag; }
+      else throw new LayupError(`Plies tagged @${tag} have no material assigned. Add material ${tag} or remove the tag.`);
+      const ck = key + "|" + a;
+      const p = cache[ck] || (cache[ck] = makePly(a, m, t));
+      p.tag = key;
+      return p;
+    });
     return laminate(plies, typeof notation === "string" ? notation : null);
   }
   function freeStrainResultants(lam, dT, dC) {
@@ -299,6 +341,17 @@
     MC: "Matrix shear failure on an inclined plane (about 53°) under transverse compression. The fracture surfaces can wedge apart and drive delamination at the neighbouring interfaces. The ply's transverse and shear stiffness are lost.",
     S: "In-plane shear failure of the matrix and fiber–matrix interface (matrix shear failure with debonding). G₁₂ and E₂ collapse. Angle-ply laminates lose shear stiffness and can scissor, and the shear cracks act as delamination initiators.",
   };
+
+  const FABRIC_MODE_NAMES = { FT: "Warp tension", FC: "Warp compression", MT: "Fill tension", MC: "Fill compression", S: "In-plane shear" };
+  const FABRIC_MODE_EFFECTS = {
+    FT: "Warp tow fracture: the fabric ply loses its load capacity along the warp direction and that load transfers to neighbouring plies. In a woven ply the fill tows still carry load, but fracture of one tow family usually leads quickly to ply failure.",
+    FC: "Warp tow compression failure (tow kinking, often at crimp points of the weave). Compression failure of fabric plies can trigger delamination and sudden compressive collapse.",
+    MT: "Fill tow fracture: the fabric loses its load capacity along the fill direction and load transfers to the remaining plies.",
+    MC: "Fill tow compression failure (kinking at crimp points), with load transfer to neighbouring plies.",
+    S: "In-plane shear failure of the resin-rich regions and tow interfaces: G₁₂ collapses and the cracks can initiate delamination at ply interfaces.",
+  };
+  const modeLabel = (mode, fabric) => (fabric ? FABRIC_MODE_NAMES : MODE_NAMES)[mode] || mode || "";
+  const modeEffect = (mode, fabric) => (fabric ? FABRIC_MODE_EFFECTS : MODE_EFFECTS)[mode] || "";
 
   function cleanVec(v) { const m = maxAbs(v), t = 1e-9 * m; return v.map(x => (Math.abs(x) < t ? 0 : x)); }
   // per-mode failure indices at one point (s, e are length-3)
@@ -482,16 +535,18 @@
       }
       const interfaces = [...ifs].map(s => JSON.parse(s)).sort((x, y) => x[0] - y[0]).map(([i, j, jmp]) => ({ upper: i, lower: j, jump: jmp }));
       const lead = failing[0], m = base[lead.ply - 1];
-      let detail = MODE_NAMES[lead.mode];
-      if ((lead.mode === "MT" || lead.mode === "MC") && crit === "hashin") {
+      const fab = isFabric(m);
+      let detail = modeLabel(lead.mode, fab);
+      if ((lead.mode === "MT" || lead.mode === "MC") && crit === "hashin" && !fab) {
         const s_f = sigB[lead.ply - 1][LOC.indexOf(lead.location)];
         if (shearDominated(s_f, m)) detail += " (τ₁₂-dominated)";
       }
-      const others = [...new Set(failing.slice(1).map(p => p.mode).filter(x => x !== lead.mode))].sort();
-      if (others.length) detail += " + " + others.map(x => MODE_NAMES[x]).join(", ");
+      const leadLabel = modeLabel(lead.mode, fab);
+      const others = [...new Set(failing.slice(1).map(p => modeLabel(p.mode, isFabric(base[p.ply - 1]))).filter(x => x !== leadLabel))].sort();
+      if (others.length) detail += " + " + others.join(", ");
       events.push({ step, R: level, plies: failing.map(p => p.ply), modes: failing.map(p => p.mode), mode: lead.mode, detail,
         location: lead.location, trigger, before, after, cte, redistribution: changes.slice(0, 6), coupling, interfaces,
-        effect: MODE_EFFECTS[lead.mode], curveIndex: curveL.length - 1 });
+        effect: modeEffect(lead.mode, fab), curveIndex: curveL.length - 1 });
       const c = dot(Lh, mv(lam.abd, Lh)), allDead = flags.every(f => f.fiber);
       if (allDead || c / c0 > st.collapse_ratio) {
         ultimate = level; collapsed = true;
@@ -575,7 +630,9 @@
   // ------------------------------------------------------------------ design guidelines
   function plyFamily(lam) {
     const n = lam.plies.length, fam = { 0: 0, 45: 0, 90: 0, other: 0 };
-    lam.plies.forEach(p => { const a = Math.abs(p.angle); if (a === 0) fam[0]++; else if (a === 90) fam[90]++; else if (a === 45) fam[45]++; else fam.other++; });
+    const addDir = (a, w) => { a = Math.abs(a); if (a === 0) fam[0] += w; else if (a === 90) fam[90] += w; else if (a === 45) fam[45] += w; else fam.other += w; };
+    // a woven ply at θ carries fibers at θ and θ+90
+    lam.plies.forEach(p => { if (isFabric(p.mat)) { addDir(p.angle, 0.5); addDir(wrap(p.angle + 90), 0.5); } else addDir(p.angle, 1); });
     return { p0: 100 * fam[0] / n, p45: 100 * fam[45] / n, p90: 100 * fam[90] / n, pOther: 100 * fam.other / n };
   }
   function designChecks(lam, cls) {
@@ -638,7 +695,7 @@
     };
   }
 
-  const LL = { LIBRARY, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+  const LL = { LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
     arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,

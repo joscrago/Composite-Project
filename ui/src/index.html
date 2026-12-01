@@ -53,14 +53,15 @@
     </section>
 
     <section class="group">
-      <h2><label for="material">Ply material</label></h2>
-      <select id="material" class="select" style="width:100%"></select>
-      <div class="mat-source" id="mat-source"></div>
-      <details class="props" id="mat-details">
-        <summary>Edit ply properties</summary>
-        <div class="fields" id="mat-fields"></div>
-        <div class="row-actions"><button class="link-btn" id="mat-reset">Reset to library values</button></div>
-      </details>
+      <h2>Materials <span class="aux" id="mat-aux"></span></h2>
+      <div id="mat-rows"></div>
+      <div class="row-actions">
+        <button class="link-btn" id="add-mat">Add a material</button>
+        <button class="link-btn" id="import-mat">Import material file</button>
+        <button class="link-btn" id="export-my">Export My materials</button>
+        <input type="file" id="import-file" accept=".json,application/json" multiple hidden>
+      </div>
+      <p class="hint" id="mat-hint"></p>
     </section>
 
     <section class="group">
@@ -136,10 +137,41 @@
     <section class="panel" id="panel-interlaminar" role="tabpanel" hidden></section>
     <section class="panel" id="panel-design" role="tabpanel" hidden></section>
     <p class="footnote">Classical Laminate Theory (plane stress per ply, perfect bonding) with linear hygrothermal residual stress and ply-discount progressive failure.
-      Library materials are typical published values for coursework and preliminary design, not design allowables. LayupLab v0.2.</p>
+      Library materials are typical published values for coursework and preliminary design, not design allowables. LayupLab v0.3.</p>
   </main>
 </div>
+<dialog class="mat-dialog" id="mat-dialog" aria-labelledby="md-title">
+  <form method="dialog" id="md-formel" novalidate>
+    <div class="md-head">
+      <h2 id="md-title">Edit material</h2>
+      <p class="md-sub" id="md-sub"></p>
+    </div>
+    <div class="md-body">
+      <div class="md-grid md-info">
+        <div class="field md-wide"><label for="md-name">Name</label><input id="md-name" type="text" autocomplete="off"></div>
+        <div class="field"><label for="md-category">Category</label><select id="md-category"><option value="course">Course / homework</option><option value="carbon">Carbon</option><option value="glass">Glass</option><option value="aramid">Aramid</option><option value="other">Other</option></select></div>
+        <div class="field"><label for="md-form">Ply form</label><select id="md-form"><option value="UD">Unidirectional tape</option><option value="fabric">Woven fabric (1 = warp, 2 = fill)</option></select></div>
+      </div>
+      <div id="md-fields"></div>
+      <div class="field md-wide"><label for="md-source">Source and notes</label><input id="md-source" type="text" autocomplete="off"></div>
+      <p class="md-error" id="md-error" role="alert"></p>
+    </div>
+    <div class="md-foot">
+      <div class="md-left">
+        <button type="button" class="btn" id="md-save">Save to My materials</button>
+        <button type="button" class="btn" id="md-export">Export file</button>
+        <button type="button" class="link-btn" id="md-delete">Delete from My materials</button>
+        <button type="button" class="link-btn" id="md-reset">Reset to library values</button>
+      </div>
+      <div class="md-right">
+        <button type="button" class="btn" id="md-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="md-apply">Use in this laminate</button>
+      </div>
+    </div>
+  </form>
+</dialog>
 <div class="toast" id="toast" role="status"></div>
+<script>/*__LIBRARY__*/</script>
 <script>/*__ENGINE__*/</script>
 <script>/*__APP__*/</script>
 </body>

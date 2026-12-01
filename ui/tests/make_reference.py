@@ -21,6 +21,10 @@ CASES = [
     ("[45/0/-30/90/22.5]", "IM7/8552", (80, -30, 25), (1, -2, 0.5), -120),
     ("[90/0]s", "T300/5208", (100, 0, 0), (0, 0, 0), 0),
     ("[±30]2s", "T300/5208", (0, 100, 0), (0, 0, 0), -156),
+    # mixed tape + cloth (material tags)
+    ("[45@B/0_3/90]s", "AS4/3501-6 tape (AE project)", (300, 0, 120), (0, 0, 0), 0, {"B": "AS4/3501-6 cloth (AE project)"}),
+    ("[(0/45)@B/±45/0_2/90]s", "AS4/3501-6 tape (AE project)", (150, -60, 80), (3, 0, 1), -150, {"B": "AS4/3501-6 cloth (AE project)"}),
+    ("[45@K/0_2@G/90/0]s", "Std carbon/epoxy UD", (200, 50, 40), (0, 0, 0), -100, {"K": "Kevlar49/epoxy fabric", "G": "E-glass/epoxy fabric"}),
 ]
 
 
@@ -33,11 +37,13 @@ def fin(v):
 
 
 out = []
-for lay, mat, N, M, dT in CASES:
-    lam = Laminate.from_notation(lay, mat)
+for case_def in CASES:
+    lay, mat, N, M, dT = case_def[:5]
+    mats = case_def[5] if len(case_def) > 5 else {}
+    lam = Laminate.from_notation(lay, mat, materials=mats)
     load = LoadCase(N=N, M=M, dT=dT)
     r = lam.solve(N=N, M=M, dT=dT)
-    case = {"layup": lay, "material": mat, "N": N, "M": M, "dT": dT,
+    case = {"layup": lay, "material": mat, "materials": mats, "N": N, "M": M, "dT": dT,
             "A": arr(lam.A), "B": arr(lam.B), "D": arr(lam.D),
             "constants": lam.engineering_constants(), "thermal": lam.thermal_expansion(),
             "stress_12": [arr(p.stress_12) for p in r.plies], "eps0": arr(r.eps0), "kappa": arr(r.kappa),
@@ -56,5 +62,11 @@ for lay, mat, N, M, dT in CASES:
     case["free_edge"] = [fe["M"] for fe in lam.free_edge_indicator(r)]
     out.append(case)
 
-Path(__file__).with_name("reference.json").write_text(json.dumps(out))
-print(f"wrote {len(out)} reference cases")
+from layuplab.materials import LIBRARY  # noqa: E402
+
+lib = {k: {f: getattr(m, f) for f in ("E1", "E2", "G12", "nu12", "Xt", "Xc", "Yt", "Yc", "S", "e1t", "e1c", "e2t",
+                                      "e2c", "g12u", "alpha1", "alpha2", "beta1", "beta2", "t_ply", "density", "form",
+                                      "category")}
+       for k, m in LIBRARY.items()}
+Path(__file__).with_name("reference.json").write_text(json.dumps({"cases": out, "library": lib}))
+print(f"wrote {len(out)} reference cases and {len(lib)} library materials")

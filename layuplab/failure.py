@@ -77,6 +77,36 @@ MODE_EFFECTS = {
 }
 
 
+# Woven fabric plies: direction 1 = warp, 2 = fill, both fiber-dominated.
+FABRIC_MODE_NAMES = {
+    "FT": "Warp tension",
+    "FC": "Warp compression",
+    "MT": "Fill tension",
+    "MC": "Fill compression",
+    "S": "In-plane shear",
+}
+FABRIC_MODE_EFFECTS = {
+    "FT": ("Warp tow fracture: the fabric ply loses its load capacity along the warp direction and that load "
+           "transfers to neighbouring plies. In a woven ply the fill tows still carry load, but fracture of one tow "
+           "family usually leads quickly to ply failure."),
+    "FC": ("Warp tow compression failure (tow kinking, often at crimp points of the weave). Compression failure "
+           "of fabric plies can trigger delamination and sudden compressive collapse."),
+    "MT": ("Fill tow fracture: the fabric loses its load capacity along the fill direction and load transfers to "
+           "the remaining plies."),
+    "MC": "Fill tow compression failure (kinking at crimp points), with load transfer to neighbouring plies.",
+    "S": ("In-plane shear failure of the resin-rich regions and tow interfaces: G12 collapses and the cracks can "
+          "initiate delamination at ply interfaces."),
+}
+
+
+def mode_label(mode: str, fabric: bool = False) -> str:
+    return (FABRIC_MODE_NAMES if fabric else MODE_NAMES).get(mode, mode)
+
+
+def mode_effect(mode: str, fabric: bool = False) -> str:
+    return (FABRIC_MODE_EFFECTS if fabric else MODE_EFFECTS).get(mode, "")
+
+
 def _sign_pick(v, tens, comp):
     return np.where(v >= 0, tens, comp)
 
