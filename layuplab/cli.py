@@ -254,17 +254,20 @@ def _tube(args) -> int:
 
 
 def _section(args) -> int:
-    from .cad import (ThinWallSection, cantilever_loads, check_section, read_stl, sections_along)
+    from .cad import (ThinWallSection, cantilever_loads, check_section, read_cad, sections_along)
     u = Units(args.units or "SI")
     lf, lu = u.length
     ff, fu = u.B_unit
     mf_, mu_ = u.D_unit
     nf, nu = u.force_res
-    mesh = read_stl(args.file)
+    mesh = read_cad(args.file)
     fr = _floats(args.stations)
+    if mesh.units_note.endswith("millimetres") and lf != 1.0:
+        mesh.vertices = mesh.vertices * lf                       # STEP/IGES come back in mm: show them in --units
     res = sections_along(mesh, stations=fr, mode=args.mode)
-    print(f"{args.file}: {len(mesh.vertices):,} vertices, {len(mesh.triangles):,} triangles. STL has no units; "
-          f"lengths are read as {lu} (use --units to match the CAD export).")
+    note = ("STEP/IGES units converted by OpenCascade" if mesh.units_note.endswith("millimetres")
+            else f"STL has no units; lengths are read as {lu} (use --units to match the CAD export)")
+    print(f"{args.file}: {len(mesh.vertices):,} vertices, {len(mesh.triangles):,} triangles. {note}.")
     ax = res["axis"]
     print(f"Beam axis (largest extent) ({ax[0]:.4f}, {ax[1]:.4f}, {ax[2]:.4f}), length {res['length']:.5g} {lu}")
     lam = None
@@ -398,7 +401,8 @@ def main(argv=None) -> int:
     tb.set_defaults(func=_tube)
 
     sc = sub.add_parser("section", help="cut an STL part into cross-sections; section properties and wall checks")
-    sc.add_argument("file", help="STL file exported from NX, SolidWorks, CATIA, Creo, ...")
+    sc.add_argument("file", help="STL, STEP or IGES file exported from NX, SolidWorks, CATIA, Creo, ... "
+                                 "(STEP/IGES need Node.js and  npm install occt-import-js)")
     sc.add_argument("--stations", default="0,0.25,0.5,0.75,1", help="fractions of the length to cut at")
     sc.add_argument("--mode", choices=("auto", "solid", "surface"), default="auto",
                     help="solid: two faces per wall; surface: one loop is the mid-line")

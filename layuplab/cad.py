@@ -1,8 +1,9 @@
 """CAD geometry import (groundwork): STL meshes -> cross-sections -> thin-walled section analysis.
 
 NX, SolidWorks, CATIA, Creo and most other CAD tools export STL and STEP. This module reads STL
-(ASCII or binary) with no dependencies; STEP/IGES support is planned through an OpenCascade
-build (occt-import-js in the browser), which tessellates to the same triangle mesh used here.
+(ASCII or binary) with no dependencies. STEP, IGES and BREP go through OpenCascade, using the
+occt-import-js WebAssembly build (LGPL-2.1) under Node.js: `npm install occt-import-js` once, then
+read_cad() tessellates the file to the same triangle mesh, in millimetres.
 
 Pipeline
 --------
@@ -90,6 +91,65 @@ def read_stl(path) -> Mesh:
     tris = inv.reshape(-1, 3)
     tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
     return Mesh(verts, tris, name)
+
+
+_OCCT_JS = r"""
+const fs = require('fs');
+const [file, fmt, out, lin, ang] = process.argv.slice(1);
+let mod = null;
+for (const t of [process.env.OCCT_IMPORT_JS, 'occt-import-js'].filter(Boolean)) { try { mod = require(t); break; } catch (e) {} }
+if (!mod) { console.error('occt-import-js is not installed: run  npm install occt-import-js'); process.exit(3); }
+mod().then(occt => {
+  const data = fs.readFileSync(file), p = { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: +lin, angularDeflection: +ang };
+  const r = fmt === 'step' ? occt.ReadStepFile(data, p) : fmt === 'iges' ? occt.ReadIgesFile(data, p) : occt.ReadBrepFile(data, p);
+  if (!r || !r.success) { console.error('OpenCascade could not read the file'); process.exit(4); }
+  const pts = [];
+  for (const m of r.meshes) { const P = m.attributes.position.array, I = m.index ? m.index.array : null, n = I ? I.length : P.length / 3;
+    for (let k = 0; k < n; k++) { const i = I ? I[k] : k; pts.push(P[3 * i], P[3 * i + 1], P[3 * i + 2]); } }
+  fs.writeFileSync(out, Buffer.from(new Float64Array(pts).buffer));
+}).catch(e => { console.error(String(e)); process.exit(5); });
+"""
+
+CAD_FORMATS = {".stl": "stl", ".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep", ".brp": "brep"}
+
+
+def read_cad(path, linear_deflection: float = 2e-4, angular_deflection: float = 0.05, node: str = "node") -> Mesh:
+    """Read STL directly, or STEP / IGES / BREP through OpenCascade (occt-import-js under Node.js).
+
+    STEP and IGES carry units and come back in millimetres; STL is returned in its own (unknown) units.
+    The mesh's `units_note` says which. Deflections are those of the browser app (fractions of the
+    bounding box, and radians), so both give the same tessellation.
+    """
+    import os
+    import subprocess
+    import tempfile
+    path = Path(path)
+    fmt = CAD_FORMATS.get(path.suffix.lower())
+    if fmt is None:
+        raise ValueError(f"Unsupported CAD file type {path.suffix!r}: use STL, STEP (.step/.stp), IGES (.iges/.igs) or BREP")
+    if fmt == "stl":
+        return read_stl(path)
+    here = Path(__file__).resolve().parents[1]
+    env = dict(os.environ)
+    env["NODE_PATH"] = os.pathsep.join(filter(None, [env.get("NODE_PATH"), str(Path.cwd() / "node_modules"), str(here / "node_modules")]))
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "mesh.f64"
+        try:
+            r = subprocess.run([node, "-e", _OCCT_JS, str(path), fmt, str(out), repr(linear_deflection), repr(angular_deflection)],
+                               capture_output=True, text=True, env=env, timeout=600)
+        except FileNotFoundError:
+            raise RuntimeError("STEP and IGES import needs Node.js (https://nodejs.org) and  npm install occt-import-js") from None
+        if r.returncode:
+            raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else "OpenCascade failed")
+        pts = np.fromfile(out, dtype="<f8").reshape(-1, 3)
+    if len(pts) == 0 or len(pts) % 3:
+        raise ValueError("The file has no solid or surface geometry")
+    scale = float(np.ptp(pts, axis=0).max()) or 1.0
+    verts, inv = _weld(pts, scale * 1e-9)
+    tris = inv.reshape(-1, 3)
+    tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
+    return Mesh(verts, tris, path.stem, units_note=f"{fmt.upper()} file: OpenCascade converted the lengths to millimetres" if fmt != "brep"
+                else "BREP files carry no units; lengths are taken as given")
 
 
 def write_stl(path, vertices: np.ndarray, triangles: np.ndarray, name: str = "crago-cla", binary: bool = True):

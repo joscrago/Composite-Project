@@ -196,6 +196,47 @@ This log documents how Crago's CLA (Composite Layer Analysis; earlier names Crag
 
 ---
 
+## Session 7 (2026-12-01, 3:05 AM scheduled run): Design-project hand calculations and CAD import in the app (v0.7)
+
+**Prompts (verbatim):**
+> once usage resets at 3:00 AM, start working on the hand calculations claude document, showing the base level necessities to solve the design project.
+
+> go ahead and schedule continuing this for once the hand calcs are done
+
+**Part 1, hand calculations (Claude doc, not code):** a step-by-step write-up of the design project for working by hand, before the software can be cited. It covers:
+- the given data and assumptions
+- section geometry and internal loads along the length
+- the running loads Nx(θ) and Nxy(θ) around the root, with a chart
+- preliminary sizing from the strain allowables
+- [Q], [Q̄] and [A] for the 36-ply candidate, and Ex, Ey, Gxy, νxy
+- ply strains and first-ply failure, with and without the cure residual stress
+- section stiffness, tip deflection and twist
+- open questions for class
+
+Every number was checked against Crago's CLA: R = 1.022 at the top of the root with no residual stress, and 0.137 with the 350 °F cure residual.
+
+**Part 2, CAD import in the app:**
+- `ui/src/cad.js` ports `layuplab/cad.py` function for function to the browser: STL reading and welding, PCA axis, slicing, loop chaining, wall mid-line and thickness, section properties, the closed-section shear-flow solver and the wall check (with the exact fast first-failure screen).
+- A *CAD part* tool in the Tools tab:
+  - file or sample part, STL units, beam axis, root end, stations and tip loads
+  - a station table, the selected section shaded by R, and a 3-D view of the sections
+  - a section `.f06` and an STL download
+- STEP, IGES and BREP through OpenCascade (occt-import-js, LGPL-2.1). The app loads it from a CDN the first time; it is not bundled, because 8 MB would multiply the single-file app's size. Python gets `read_cad()`, which runs the same library under Node.js, so `crago-cla section` accepts `.step` and `.igs`.
+- `ui/tests/make_step.py` writes two test parts as AP203 advanced B-reps: a true-cylinder tube in inches (circles split into half arcs, so there are no seam edges) and a planar box spar in mm.
+
+**Verification performed:**
+- 12,564 new browser-vs-Python checks over four STL parts (binary and ASCII, rotated about skew axes, root at either end, solid and surface walls, four criteria, with and without residual stress). They check the vertex and triangle counts, axis, every mid-line point, thickness, section properties, Nx, Nxy and R at every check point, the critical point, mode and plies. The total is 19,013 checks with 0 failures.
+- The STEP tube comes back in millimetres: wall 0.1872 in within 2e-4, Iww within 0.2% of πR³t, and R within 0.5% of the tube formulas. This was checked in Python, in Node and in the browser (with the CDN request served from a local copy).
+- The sample design-project tube in the app gives R = 1.02, matching the tube tool and the hand calculations.
+- `pytest`: 157 passed.
+
+**Issues caught during review:**
+1. **A faceted STEP file imported as nothing.** OpenCascade reported success but transferred no shape from a FACETED_BREP made of POLY_LOOP faces. Rewriting the test parts as advanced B-reps (what CAD programs actually export) fixed it, and it also made the test exercise curved-surface tessellation.
+2. **The section and part views wasted space and clipped text.** Fixed: their heights now fit the part's aspect ratio, the captions are shorter, and the root and tip labels moved off the end rings. Round line caps had doubled the shading where segments overlapped, so they were replaced with butt caps.
+3. **Tiny values printed as noise.** Values like −6.98e-5 in at the critical point, or Iuw = −9e-16, are now shown as 0.
+
+---
+
 ## Session template
 
 **Goal:**

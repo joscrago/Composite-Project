@@ -1147,12 +1147,16 @@
     // AE design project defaults: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb (stored in N, mm)
     tube: { OD: 8 * 25.4, L: 36 * 25.4, T: 275000 * 4.4482216152605 * 25.4, P: 65000 * 4.4482216152605, V: 8000 * 4.4482216152605, x: 0, n: 36,
             result: null, error: "", light: null, lightErr: "", running: false, progress: "" },
+    // CAD part: mesh as read (file units) plus the view and load settings; loads default to the design project
+    cad: { raw: null, name: "", format: "", unitsKnown: false, fileUnits: null, axis: "auto", root: "start", mode: "auto", stations: "0, 0.25, 0.5, 0.75, 1",
+           P: 65000 * 4.4482216152605, T: 275000 * 4.4482216152605 * 25.4, Fdown: 8000 * 4.4482216152605, Fside: 0, sel: 0, busy: "", error: "", demo: "",
+           result: null, cacheKey: "", sections: null },
   };
   let toolsUnits = null;
   const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
   function tabTools(el, force) {
     if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
-    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube();
+    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderCad();
   }
   function buildTools(el) {
     const u = U(), mu = u.modulus, ms = toolState.micro;
@@ -1167,6 +1171,7 @@
           <div class="field"><label for="tt-n">Stations around</label><input id="tt-n" type="number" min="4" max="360" step="1" value="${toolState.tube.n}"></div></div>
         <div class="row-actions"><button class="btn" id="tt-f06">Download tube .f06</button><button class="btn" id="tt-light">Find lightest tube wall</button><span class="tool-progress" id="tt-progress" aria-live="polite"></span></div>
         <div id="tt-out"></div><div id="tt-light-out"></div></div>
+      ${cadToolHTML(u)}
       <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
         <div class="tool-in">
           <fieldset><legend>Fiber</legend><div class="fields two">${mf("E1f", "E₁f", mu[1], ms.E1f * mu[0])}${mf("E2f", "E₂f", mu[1], ms.E2f == null ? null : ms.E2f * mu[0], true)}${mf("G12f", "G₁₂f", mu[1], ms.G12f * mu[0])}${mf("nu12f", "ν₁₂f", "", ms.nu12f)}</div></fieldset>
@@ -1230,6 +1235,7 @@
     $("#tt-n", el).addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v >= 4 && v <= 360) { toolState.tube.n = v; renderTube(); } });
     $("#tt-f06", el).addEventListener("click", exportTubeF06);
     $("#tt-light", el).addEventListener("click", runTubeLight);
+    wireCad(el);
     el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
   }
   function renderMicro() {
@@ -1381,7 +1387,7 @@
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLA v0.6";
+  const VERSION = "Crago's CLA v0.7";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -1527,6 +1533,203 @@
     if (pr) pr.events.forEach((e, i) => L.push(`cls.events(${i + 1}).R = ${num(e.R)}; cls.events(${i + 1}).plies = ${vec(e.plies)}; cls.events(${i + 1}).mode = ${str(e.mode)};`,
       `cls.events(${i + 1}).A = ${mat(sc(e.A, u.Nr[0]))}; cls.events(${i + 1}).B = ${mat(sc(e.B, u.B[0]))}; cls.events(${i + 1}).D = ${mat(sc(e.D, u.D[0]))};`));
     download(`crago_cla_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
+  }
+
+  // ------------------------------------------------------------------ CAD part: STL / STEP / IGES -> sections -> wall check
+  const CAD_UNITS = { mm: [1, "mm"], cm: [10, "cm"], m: [1000, "m"], in: [25.4, "in"], ft: [304.8, "ft"] };
+  const cadLoadF = { P: () => U().Bu[0], T: () => U().Du[0], Fdown: () => U().Bu[0], Fside: () => U().Bu[0] };
+  function cadToolHTML(u) {
+    const c = toolState.cad; if (!c.fileUnits) c.fileUnits = state.units === "US" ? "in" : "mm";
+    const sel = (id, opts, v, lab) => `<div class="field"><label for="${id}">${lab}</label><select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
+    return `<div class="tool" id="tool-cad"><h3>CAD part: cross-sections and a wall check</h3>
+        <p class="hint">Load a part from NX, SolidWorks, CATIA, Creo or another CAD program, saved as STL, STEP or IGES. The part is cut into cross-sections along its longest axis. For each section, thin-wall beam theory for a single closed cell gives the running loads all the way round the wall, and the current laminate is checked at every point with the sidebar criterion and temperatures. The part is a cantilever: fixed at the root end, with the loads below applied at the tip. Ply 1 is the outer surface. STL files carry no units, so pick the units the part was exported in; STEP and IGES carry their own. Those two need OpenCascade, about 8 MB, downloaded from the internet the first time.</p>
+        <div class="fields three">
+          <div class="field"><label for="tc-file">Part file <span class="unit">.stl .step .stp .iges .igs</span></label><input id="tc-file" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep"></div>
+          ${sel("tc-demo", [["", "None"], ["tube", "Design-project tube, 8 in OD × 36 in"], ["box", "Box spar, 6 × 3 in × 48 in"]], c.demo, "Sample part")}
+          ${sel("tc-units", Object.keys(CAD_UNITS).map(k => [k, k]), c.fileUnits, "STL units")}
+          ${sel("tc-axis", [["auto", "Longest direction"], ["x", "CAD X"], ["y", "CAD Y"], ["z", "CAD Z"]], c.axis, "Beam axis")}
+          ${sel("tc-root", [["start", "Low end of the axis"], ["end", "High end of the axis"]], c.root, "Root (fixed end)")}
+          ${sel("tc-mode", [["auto", "Automatic"], ["solid", "Solid wall: outer and inner faces"], ["surface", "Surface: one loop is the mid-line"]], c.mode, "Wall from the CAD")}
+        </div>
+        <div class="fields three" id="tc-loads">
+          <div class="field"><label for="tc-stations">Stations <span class="unit">0 = root, 1 = tip</span></label><input id="tc-stations" value="${esc(c.stations)}"></div>
+          ${[["P", "Axial load P (tension +)", u.Bu], ["T", "Torque T about the axis", u.Du], ["Fdown", "Tip load down", u.Bu], ["Fside", "Tip load sideways (+u)", u.Bu]].map(([k, lab, uu]) =>
+            `<div class="field"><label for="tc-${k}">${lab} <span class="unit">${uu[1]}</span></label><input id="tc-${k}" data-k="${k}" type="number" step="any" value="${+(c[k] * uu[0]).toPrecision(7)}"></div>`).join("")}
+        </div>
+        <div class="row-actions"><button class="btn" id="tc-f06">Download section .f06</button><button class="btn" id="tc-stl">Download part as STL</button><span class="tool-progress" id="tc-progress" aria-live="polite"></span></div>
+        <div id="tc-out"></div></div>`;
+  }
+  function wireCad(el) {
+    const c = toolState.cad;
+    $("#tc-file", el).addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) loadCadFile(f); });
+    $("#tc-demo", el).addEventListener("change", e => { c.demo = e.target.value; if (c.demo) loadCadDemo(c.demo); });
+    $("#tc-units", el).addEventListener("change", e => { c.fileUnits = e.target.value; c.cacheKey = ""; renderCad(); });
+    $("#tc-axis", el).addEventListener("change", e => { c.axis = e.target.value; c.cacheKey = ""; c.sel = 0; renderCad(); });
+    $("#tc-root", el).addEventListener("change", e => { c.root = e.target.value; c.cacheKey = ""; renderCad(); });
+    $("#tc-mode", el).addEventListener("change", e => { c.mode = e.target.value; c.cacheKey = ""; renderCad(); });
+    let tmr = null; const later = () => { clearTimeout(tmr); tmr = setTimeout(renderCad, 200); };
+    $("#tc-stations", el).addEventListener("input", e => { c.stations = e.target.value; c.cacheKey = ""; later(); });
+    $$("#tc-loads input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { c[i.dataset.k] = v / cadLoadF[i.dataset.k](); later(); } }));
+    $("#tc-f06", el).addEventListener("click", exportCadF06);
+    $("#tc-stl", el).addEventListener("click", () => {
+      const m = cadMesh(); if (!m) { toast("Load a part first"); return; }
+      downloadBytes(`${(c.name || "part").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_")}_mm.stl`, LLCAD.writeSTL(m, (c.name || "part") + " (mm)"), "model/stl");
+      toast("STL written in millimetres");
+    });
+    $("#tc-out", el).addEventListener("click", e => { const r = e.target.closest("[data-stn]"); if (r) { c.sel = +r.dataset.stn; renderCad(); } });
+    $("#tc-out", el).addEventListener("keydown", e => { const r = e.target.closest("[data-stn]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); c.sel = +r.dataset.stn; renderCad(); } });
+  }
+  function cadProgress(msg) { const p = $("#tc-progress"); if (p) p.textContent = msg || ""; }
+  async function loadCadFile(file) {
+    const c = toolState.cad;
+    if (!LLCAD.cadFormat(file.name)) { c.error = "Use an STL, STEP (.step, .stp) or IGES (.iges, .igs) file."; renderCad(); return; }
+    c.busy = LLCAD.cadFormat(file.name) === "stl" ? "Reading the STL…" : "Loading OpenCascade and reading the file…"; cadProgress(c.busy);
+    try {
+      const mesh = await LLCAD.readCAD(file.name, await file.arrayBuffer());
+      Object.assign(c, { raw: mesh, name: file.name, format: mesh.format, unitsKnown: mesh.unitsKnown, demo: "", sel: 0, error: "", cacheKey: "" });
+      const d = $("#tc-demo"); if (d) d.value = "";
+    } catch (e) { c.error = e.message; }
+    c.busy = ""; cadProgress(""); renderCad();
+  }
+  function loadCadDemo(kind) {
+    const c = toolState.cad, IN = 25.4, h = lam ? lam.h : 0.1872 * IN;
+    const mesh = kind === "tube" ? LLCAD.tubeMesh(8 * IN, h, 36 * IN, 360) : LLCAD.boxMesh(6 * IN, 3 * IN, h, 48 * IN, 48);
+    Object.assign(c, { raw: mesh, name: kind === "tube" ? "Sample: design-project tube" : "Sample: box spar", format: "sample", unitsKnown: true, sel: 0, error: "", cacheKey: "" });
+    renderCad();
+  }
+  function cadMesh() {
+    const c = toolState.cad; if (!c.raw) return null;
+    const f = c.unitsKnown ? 1 : CAD_UNITS[c.fileUnits][0];
+    if (c.meshKey !== c.raw.name + c.raw.vertices.length + "|" + f || !c.mesh) { c.mesh = f === 1 ? c.raw : LLCAD.scaleMesh(c.raw, f); c.meshKey = c.raw.name + c.raw.vertices.length + "|" + f; }
+    return c.mesh;
+  }
+  function cadFrame(mesh) {
+    const a = toolState.cad.axis;
+    return a === "auto" ? LLCAD.principalAxis(mesh) : LLCAD.axisFrame(mesh, a === "x" ? [1, 0, 0] : a === "y" ? [0, 1, 0] : [0, 0, 1]);
+  }
+  function renderCad() {
+    const out = $("#tc-out"), c = toolState.cad; if (!out) return;
+    if (c.error && !c.raw) { out.innerHTML = `<p class="error-text">${esc(c.error)}</p>`; return; }
+    if (!c.raw) { out.innerHTML = `<p class="hint">No part loaded. Choose a file, or pick a sample part to see how it works.</p>`; return; }
+    if (!lam) { out.innerHTML = `<p class="error-text">Enter a valid stacking sequence first: it is the wall laminate.</p>`; return; }
+    const u = U(), L1 = u.length, nf = u.force, mesh = cadMesh();
+    const fr = numList(c.stations).filter(f => f >= 0 && f <= 1);
+    if (!fr.length) { out.innerHTML = `<p class="error-text">List at least one station between 0 (root) and 1 (tip).</p>`; return; }
+    let r;
+    try {
+      const key = [c.meshKey, c.axis, c.root, c.mode, fr.join(",")].join("|");
+      if (c.cacheKey !== key || !c.sections) {
+        const fm = cadFrame(mesh);
+        c.sections = LLCAD.sectionsAlong(mesh, fr, c.mode, 180, { axis: fm.axis, origin: fm.origin, length: fm.length, rootAtEnd: c.root === "end" });
+        c.cacheKey = key;
+      }
+      r = LLCAD.checkPart(mesh, lam, { P: c.P, T: c.T, Fu: c.Fside, Fw: -c.Fdown }, { sections: c.sections, settings: { criterion: state.criterion, f12: state.f12 }, dT: dT(), dC: state.dC, every: 2 });
+      c.result = r; c.error = "";
+    } catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; c.result = null; return; }
+    if (c.sel >= r.stations.length) c.sel = 0;
+    const b = LLCAD.boundsOf(mesh.vertices), ax = r.axis.map(v => (Math.abs(v) < 5e-10 ? 0 : v));
+    const crit = r.critical, cs = crit ? r.stations[crit.station] : null, ck = cs ? cs.check : null;
+    const thick = r.stations.filter(s => s.cadThickness).map(s => s.cadThickness.median), tMed = thick.length ? thick.sort((a, b2) => a - b2)[thick.length >> 1] : null;
+    const tWarn = tMed && Math.abs(tMed - lam.h) > 0.05 * lam.h;
+    const allR = r.stations.filter(s => s.check).map(s => s.check.R[s.check.critical]);
+    const head = crit ? `<p><b>Lowest R = ${fmtR(crit.R)}</b> (margin ${isFinite(crit.R) ? (crit.R - 1 >= 0 ? "+" : "−") + Math.abs(crit.R - 1).toFixed(3) : "∞"}) at the station ${fmt(cs.x * L1[0], 4)} ${L1[1]} from the root,
+        at (u, w) = (${ck.points[ck.critical].map(v => fmt((Math.abs(v) < 1e-6 * r.length ? 0 : v) * L1[0], 4)).join(", ")}) ${L1[1]} from the section centroid: ${esc(LL.modeLabel(crit.mode, false))} in ${plyList(crit.plies)}${crit.R < 1 ? ". This wall fails before the full load" : ""}.
+        Nx = ${fmt(ck.Nx[ck.critical] * nf[0], 5)}, Nxy = ${fmt(ck.Nxy[ck.critical] * nf[0], 5)} ${nf[1]} there.</p>` : `<p>Enter a load to check the wall.</p>`;
+    const missing = r.stations.filter(s => !s.wall).map(s => `${+s.fraction.toFixed(3)}${s.openChains ? ` (${s.openChains} open edge chains: the mesh is not closed)` : s.error ? ` (${esc(s.error)})` : ""}`);
+    out.innerHTML = head + `<p class="hint">${esc(c.name)}${c.format !== "sample" ? ` (${c.format})` : ""}: ${mesh.vertices.length.toLocaleString()} vertices, ${mesh.triangles.length.toLocaleString()} triangles, ${fmt(b.size[0] * L1[0], 4)} × ${fmt(b.size[1] * L1[0], 4)} × ${fmt(b.size[2] * L1[0], 4)} ${L1[1]}${c.unitsKnown || c.format === "sample" ? "" : ` (file coordinates read as ${c.fileUnits})`}.
+        Beam axis (${ax.map(v => +v.toFixed(4)).join(", ")}) in CAD coordinates, ${fmt(r.length * L1[0], 5)} ${L1[1]} long, root at the ${c.root === "end" ? "high" : "low"} end. Section axes: w is CAD ${Math.abs(r.axis[2]) < 0.9 ? "+Z" : "+Y"} (up), u = w × axis.
+        Cuts at the root and tip faces are moved 0.1% of the length inside the part.</p>
+      ${tWarn ? `<p class="warn-text">The CAD wall is ${fmt(tMed * L1[0], 4)} ${L1[1]} thick (median), the laminate ${fmt(lam.h * L1[0], 4)} ${L1[1]}. The check uses the CAD mid-line with the laminate thickness.</p>` : ""}
+      ${missing.length ? `<p class="warn-text">No closed section at station ${missing.join(", ")}.</p>` : ""}
+      <div class="tbl-wrap"><table><thead><tr><th class="l">Station</th><th>x from root <span class="unit">${L1[1]}</span></th><th class="l">Wall</th><th>CAD t <span class="unit">${L1[1]}</span></th>
+        <th>Enclosed area <span class="unit">${L1[1]}²</span></th><th>Iuu / Iww <span class="unit">${L1[1]}⁴</span></th><th>J <span class="unit">${L1[1]}⁴</span></th><th>Lowest R</th><th class="l">Failure there</th></tr></thead><tbody>
+        ${r.stations.map((s, i) => { const k = s.check, L4 = L1[0] ** 4, sc = s.section;
+          return `<tr data-stn="${i}" tabindex="0" class="${crit && i === crit.station ? "crit " : ""}${i === c.sel ? "sel" : ""}" aria-selected="${i === c.sel}" title="Show this section">
+            <td class="l">${i + 1}${i === c.sel ? " ▸" : ""}</td><td>${fmt(s.x * L1[0], 4)}</td><td class="l">${s.wall ? `${s.wall.mode}, ${s.loops.length} loop${s.loops.length === 1 ? "" : "s"}` : "none"}</td>
+            <td>${s.cadThickness ? fmt(s.cadThickness.median * L1[0], 4) : "–"}</td><td>${sc ? fmt(sc.enclosed * L1[0] ** 2, 5) : "–"}</td>
+            <td>${sc ? fmt(sc.Iuu * L4, 4) + " / " + fmt(sc.Iww * L4, 4) : "–"}</td><td>${sc ? fmt(sc.J * L4, 4) : "–"}</td>
+            <td>${k ? `<b>${fmtR(k.R[k.critical])}</b>` : "–"}</td><td class="l">${k ? esc(LL.modeLabel(k.mode, false)) + ", " + plyList(k.plies) : ""}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      <div class="grid2 cad-views"><figure class="cad-fig">${cadSectionSVG(r, c.sel, L1, nf)}</figure><figure class="cad-fig">${cadPartSVG(r, L1, allR)}</figure></div>`;
+  }
+  // shade from R: darker = lower R (closer to failure), one hue; lo and hi are the range across the part
+  const cadShade = (R, lo, hi) => (!isFinite(R) ? 0.15 : hi - lo < 1e-9 ? 1 : 0.2 + 0.8 * Math.min(1, Math.max(0, (hi - R) / (hi - lo))));
+  function cadSectionSVG(r, i, L1, nf) {
+    const s = r.stations[i]; if (!s || !s.section) return `<p class="hint">No closed section at station ${i + 1}.</p>`;
+    const sec = s.section, cen = sec.centroid, k = s.check, W = 380, pad = 46, foot = 34;
+    const loops = [s.wall.outer, s.wall.inner].filter(Boolean).map(L => L.map(p => [p[0] - cen[0], p[1] - cen[1]]));
+    const all = loops.length ? loops.flat() : sec.points;
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), sx = Math.max(...xs) - Math.min(...xs) || 1, sy = Math.max(...ys) - Math.min(...ys) || 1;
+    const sc = Math.min((W - 2 * pad) / sx, 250 / sy), H = Math.round(sy * sc + 2 * pad + foot), mx = (Math.max(...xs) + Math.min(...xs)) / 2, my = (Math.max(...ys) + Math.min(...ys)) / 2;
+    const X = p => W / 2 + (p[0] - mx) * sc, Y = p => (H - foot) / 2 - (p[1] - my) * sc, P = p => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`;
+    const wallPath = loops.length === 2 ? `<path d="M${loops[0].map(P).join("L")}Z M${loops[1].map(P).join("L")}Z" fill="var(--rule-2)" fill-rule="evenodd" stroke="var(--ink-3)" stroke-width="0.8"/>`
+      : `<path d="M${sec.points.map(P).join("L")}Z" fill="none" stroke="var(--rule)" stroke-width="${Math.max(3, lam.h * sc)}"/>`;
+    let marks = "", label = "", lo = 0, hi = 1;
+    if (k) {
+      const fin = k.R.filter(isFinite); lo = fin.length ? Math.min(...fin) : 0; hi = fin.length ? Math.max(...fin) : 1;
+      const n = k.points.length;
+      for (let j = 0; j < n; j++) {
+        const a = k.points[j], bb = k.points[(j + 1) % n], o = cadShade(k.R[j], lo, hi);
+        marks += `<path d="M${P(a)}L${P(bb)}" stroke="var(--accent)" stroke-opacity="${o.toFixed(3)}" stroke-width="5" stroke-linecap="butt"><title>s = ${fmt(k.s[j] * L1[0], 4)} ${L1[1]}: Nx ${fmt(k.Nx[j] * nf[0], 5)}, Nxy ${fmt(k.Nxy[j] * nf[0], 5)} ${nf[1]}, R ${fmtR(k.R[j])}</title></path>`;
+      }
+      const q = k.points[k.critical], d = Math.hypot(q[0], q[1]) || 1, lx = X(q) + 14 * q[0] / d, ly = Y(q) - 14 * q[1] / d, Rc = k.R[k.critical];
+      marks += `<circle cx="${X(q).toFixed(1)}" cy="${Y(q).toFixed(1)}" r="7" fill="none" stroke="${Rc < 1 ? "var(--critical)" : "var(--ink)"}" stroke-width="1.6"/>`;
+      label = `<text x="${Math.min(W - 6, Math.max(6, lx)).toFixed(1)}" y="${Math.min(H - foot - 4, Math.max(14, ly + 4)).toFixed(1)}" text-anchor="${q[0] >= 0 ? "start" : "end"}" class="cad-lab b">R = ${fmtR(Rc)}</text>`;
+    }
+    const o = [W / 2 - mx * sc, (H - foot) / 2 + my * sc], al = 26;
+    const axes = `<g class="cad-axes"><path d="M${o[0]},${o[1]}h${al}M${o[0]},${o[1]}v${-al}" stroke="var(--ink-3)" stroke-width="1" marker-end="url(#cad-arr)"/>
+      <text x="${o[0] + al + 4}" y="${o[1] + 4}" class="cad-lab">u</text><text x="${o[0] - 3}" y="${o[1] - al - 5}" class="cad-lab">w</text></g>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cross-section at station ${i + 1}, shaded by strength ratio">
+      <defs><marker id="cad-arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L6,3L0,6Z" fill="var(--ink-3)"/></marker></defs>
+      ${wallPath}${marks}${axes}${label}
+      <text x="${W / 2}" y="${H - 22}" text-anchor="middle" class="cad-lab b">Station ${i + 1}, ${fmt(s.x * L1[0], 4)} ${L1[1]} from the root, seen from the tip</text>
+      <text x="${W / 2}" y="${H - 7}" text-anchor="middle" class="cad-lab">${k ? `Darker = lower R (${fmtR(lo)} to ${fmtR(hi)}). Hover the wall for loads.` : "No load applied"}</text></svg>`;
+  }
+  function cadPartSVG(r, L1, allR) {
+    const W = 420, yaw = 28 * Math.PI / 180, pitch = 22 * Math.PI / 180, rings = [];
+    const proj = (x, a, b) => { const x1 = x * Math.cos(yaw) - a * Math.sin(yaw), a1 = x * Math.sin(yaw) + a * Math.cos(yaw); return [x1, b * Math.cos(pitch) + a1 * Math.sin(pitch)]; };
+    r.stations.forEach((s, i) => { if (!s.wall) return; const loop = s.wall.outer || s.wall.midline; rings.push({ i, x: s.x, pts: loop.map(p => proj(s.x, p[0], p[1])), raw: loop, R: s.check ? s.check.R[s.check.critical] : Infinity }); });
+    if (!rings.length) return "";
+    const axisPts = [proj(0, 0, 0), proj(r.length, 0, 0)], all = rings.flatMap(g => g.pts).concat(axisPts);
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), pad = 34, sy = Math.max(...ys) - Math.min(...ys) || 1, sc = Math.min((W - 2 * pad) / (Math.max(...xs) - Math.min(...xs) || 1), 250 / sy);
+    const H = Math.round(sy * sc + 2 * pad + 40);
+    const X = p => pad + (p[0] - Math.min(...xs)) * sc, Y = p => pad + (Math.max(...ys) - p[1]) * sc, P = p => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`;
+    const fin = allR.filter(isFinite), lo = fin.length ? Math.min(...fin) : 0, hi = fin.length ? Math.max(...fin) : 1;
+    // four lines along the part through each ring's extreme points (top, bottom, sides) outline the shape
+    const ext = [p => p[1], p => -p[1], p => p[0], p => -p[0]].map(f => rings.map(g => { let best = 0; g.raw.forEach((q, j) => { if (f(q) > f(g.raw[best])) best = j; }); return g.pts[best]; }));
+    const minR = Math.min(...rings.map(g => g.R));
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Part view: sections along the beam axis, shaded by their lowest strength ratio">
+      <path d="M${P(axisPts[0])}L${P(axisPts[1])}" stroke="var(--ink-3)" stroke-dasharray="4 4" fill="none"/>
+      ${ext.map(line => `<path d="M${line.map(P).join("L")}" stroke="var(--ink-3)" stroke-width="0.8" fill="none"/>`).join("")}
+      ${rings.map(g => `<path d="M${g.pts.map(P).join("L")}Z" fill="none" stroke="var(--accent)" stroke-opacity="${cadShade(g.R, lo, hi).toFixed(3)}" stroke-width="${g.i === toolState.cad.sel ? 3.2 : 2}"><title>Station ${g.i + 1}, ${fmt(g.x * L1[0], 4)} ${L1[1]} from the root: lowest R ${fmtR(g.R)}</title></path>`).join("")}
+      ${rings.map(g => { const top = g.pts.reduce((a, p) => (p[1] > a[1] ? p : a), g.pts[0]); return `<text x="${X(top).toFixed(1)}" y="${(Y(top) - 7).toFixed(1)}" text-anchor="middle" class="cad-lab${g.R === minR ? " b" : ""}">${fmtR(g.R)}</text>`; }).join("")}
+      ${[[rings[0], "root"], [rings[rings.length - 1], "tip"]].filter(([g]) => g).map(([g, t]) => { const bot = g.pts.reduce((a, p) => (p[1] < a[1] ? p : a), g.pts[0]);
+        return `<text x="${X(bot).toFixed(1)}" y="${(Y(bot) + 15).toFixed(1)}" text-anchor="middle" class="cad-lab">${rings.length === 1 ? "station" : t === "root" ? `root end, ${fmt(g.x * L1[0], 3)} ${L1[1]}` : `${fmt(g.x * L1[0], 4)} ${L1[1]}`}</text>`; }).join("")}
+      <text x="${W / 2}" y="${H - 7}" text-anchor="middle" class="cad-lab">Lowest R at each station; darker = lower. Click a table row to see its section.</text></svg>`;
+  }
+  function exportCadF06() {
+    const c = toolState.cad; if (!lam) return; renderCad();
+    const r = c.result; if (!r) { toast("Load a part first"); return; }
+    const s = r.stations[c.sel]; if (!s || !s.check) { toast("The selected station has no closed section or no load"); return; }
+    const { x, mats } = resultsModel(), base = f06Base(x, mats), k = s.check;
+    const elements = k.points.map((q, i) => {
+      const load = { N: [k.Nx[i], 0, k.Nxy[i]], M: [0, 0, 0], dT: dT(), dC: state.dC };
+      const applied = LL.solve(lam, load.N, load.M, load.dT, load.dC), ps = LL.plyStrengths(lam, load, state.criterion, null, state.f12, 0);
+      return { eid: 1001 + i, label: `s = ${+(k.s[i] * x.len[0]).toPrecision(6)} ${x.len[1]} along the mid-line, (u, w) = (${+(q[0] * x.len[0]).toPrecision(5)}, ${+(q[1] * x.len[0]).toPrecision(5)})`,
+               F: [k.Nx[i] * x.Nr[0], 0, k.Nxy[i] * x.Nr[0]], M: [0, 0, 0], Q: [0, 0], plies: f06Plies(applied, ps, x) };
+    });
+    const sec = s.section, L4 = x.len[0] ** 4, Rc = k.R[k.critical];
+    const model = Object.assign(base, { title: "CRAGO'S CLA CAD SECTION", version: VERSION.replace("Crago's CLA ", "CRAGO'S CLA "),
+      subtitle: `${(c.name || "PART").toUpperCase().slice(0, 60)}; P ${+(c.P * x.B[0]).toPrecision(6)} ${x.B[1]}, T ${+(c.T * x.D[0]).toPrecision(6)} ${x.D[1]}, TIP DOWN ${+(c.Fdown * x.B[0]).toPrecision(6)}, SIDE ${+(c.Fside * x.B[0]).toPrecision(6)} ${x.B[1]}`,
+      label: `STATION ${c.sel + 1}: X = ${+(s.x * x.len[0]).toPrecision(6)} ${x.len[1]} FROM ROOT, ${elements.length} ELEMENTS AROUND THE MID-LINE`, units: x.name,
+      notes: f06Notes(x).concat([`Ply 1 is the outer surface; laminate x = beam axis, y = along the mid-line (s counter-clockwise seen from the tip)`,
+        `Section: perimeter ${+(sec.perimeter * x.len[0]).toPrecision(6)} ${x.len[1]}, enclosed area ${+(sec.enclosed * x.len[0] ** 2).toPrecision(6)}, Iuu ${+(sec.Iuu * L4).toPrecision(6)}, Iww ${+(sec.Iww * L4).toPrecision(6)}, Iuw ${+((Math.abs(sec.Iuw) < 1e-9 * Math.sqrt(sec.Iuu * sec.Iww) ? 0 : sec.Iuw) * L4).toPrecision(4)}, J ${+(sec.J * L4).toPrecision(6)} (${x.len[1]} units)`,
+        `Beam axis (${r.axis.map(v => +v.toFixed(5)).join(", ")}) in CAD coordinates, length ${+(r.length * x.len[0]).toPrecision(6)} ${x.len[1]}; cantilever fixed at the root`,
+        `Critical element ${1001 + k.critical}: strength ratio ${+Rc.toPrecision(6)}, margin ${isFinite(Rc) ? (Rc - 1).toFixed(4) : "inf"}, ${LL.modeLabel(k.mode, false)}`,
+        "Running loads from single-cell closed-section thin-wall theory; shell buckling not included"]),
+      subcase: { id: 1, elements } });
+    download(`crago_cla_section_${c.sel + 1}_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+    toast("Section .f06 written");
   }
 
   function tubeInputs() { const t = toolState.tube; return { geom: { OD: t.OD, L: t.L }, loads: { T: t.T, P: t.P, V: t.V }, x: t.x, n: t.n }; }

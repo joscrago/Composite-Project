@@ -398,6 +398,20 @@ tr.crit td { background: #fff7f2; }
 tr.muted td { color: var(--ink-3, #718096); }
 @media print { #panel-tools { display: none !important; } }
 tr.crit td { font-weight: 600; background: var(--accent-wash); }
+
+/* CAD part tool */
+.warn-text { color: var(--warn-ink); font-size: 12.5px; margin-top: 6px; }
+#tool-cad tr[data-stn] { cursor: pointer; }
+#tool-cad tr[data-stn]:hover td { background: var(--field); }
+#tool-cad tr.sel td { box-shadow: inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
+#tool-cad tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
+.cad-views { margin-top: 14px; }
+.cad-fig { margin: 0; border: 1px solid var(--rule); border-radius: var(--radius-m); background: var(--sheet); padding: 6px; }
+.cad-fig svg { display: block; width: 100%; height: auto; }
+.cad-lab { font-size: 11.5px; fill: var(--ink-2); }
+.cad-lab.b { fill: var(--ink); font-weight: 500; }
+#tool-cad .fields.three { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+@media (min-width: 1100px) { #tool-cad .fields.three { grid-template-columns: repeat(6, minmax(0, 1fr)); } #tool-cad #tc-loads { grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
@@ -1587,6 +1601,403 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,
     freeEdgeIndicator, designChecks, plyFamily, analyze, inv, mv, angJump, DEFAULT_SETTINGS, LOADC };
   if (typeof module !== "undefined" && module.exports) module.exports = LL; else root.LL = LL;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>/* Crago's CLA: CAD import. A part exported from NX, SolidWorks, CATIA, Creo, Fusion or Onshape
+   (STL here; STEP and IGES through OpenCascade, see loadOCCT) becomes a triangle mesh, which is cut
+   into cross-sections along its long axis. Each section's wall mid-line feeds a thin-walled
+   closed-section solver for the running loads Nx(s) and Nxy(s), and the wall laminate is checked
+   for first-ply failure at every point around every section.
+
+   Mirrors layuplab/cad.py function for function and is cross-validated against it
+   (ui/tests/validate_engine.js). Conventions are those of cad.py: beam axis x, section axes (u, w)
+   through the centroid with u × w = x, w as close to the CAD "up" axis as possible, s running
+   counter-clockwise seen from +x, ply 1 on the outer surface. */
+(function (root) {
+  "use strict";
+  const LL = root.LL || (typeof require !== "undefined" ? require("./engine.js") : null);
+
+  // ------------------------------------------------------------------ small vector helpers
+  const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm3 = a => Math.hypot(a[0], a[1], a[2]);
+  const unit3 = a => { const n = norm3(a); return [a[0] / n, a[1] / n, a[2] / n]; };
+
+  // ------------------------------------------------------------------ mesh input
+  function boundsOf(vertices) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const v of vertices) for (let k = 0; k < 3; k++) { if (v[k] < lo[k]) lo[k] = v[k]; if (v[k] > hi[k]) hi[k] = v[k]; }
+    return { min: lo, max: hi, size: hi.map((h, k) => h - lo[k]) };
+  }
+  // merge coincident points (STL repeats every vertex once per triangle); same rule as cad._weld
+  function meshFromPoints(pts, name) {
+    if (!pts.length || pts.length % 3) throw new Error("The file has no complete triangles");
+    const b = boundsOf(pts), scale = Math.max(...b.size) || 1, tol = scale * 1e-9;
+    const index = new Map(), sums = [], counts = [], inv = new Array(pts.length);
+    pts.forEach((p, i) => {
+      const key = Math.round(p[0] / tol) + "," + Math.round(p[1] / tol) + "," + Math.round(p[2] / tol);
+      let k = index.get(key);
+      if (k === undefined) { k = sums.length; index.set(key, k); sums.push([0, 0, 0]); counts.push(0); }
+      const s = sums[k]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; counts[k]++; inv[i] = k;
+    });
+    const vertices = sums.map((s, k) => [s[0] / counts[k], s[1] / counts[k], s[2] / counts[k]]), triangles = [];
+    for (let i = 0; i < inv.length; i += 3) {
+      const a = inv[i], c = inv[i + 1], d = inv[i + 2];
+      if (a !== c && c !== d && a !== d) triangles.push([a, c, d]);
+    }
+    return { vertices, triangles, name: name || "" };
+  }
+  function readSTL(data, name) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pts = null, solid = "";
+    if (bytes.length >= 84) {
+      const n = dv.getUint32(80, true);
+      if (84 + 50 * n === bytes.length) {                               // binary STL
+        pts = new Array(3 * n);
+        for (let t = 0; t < n; t++) for (let v = 0; v < 3; v++) {
+          const o = 84 + 50 * t + 12 + 12 * v;
+          pts[3 * t + v] = [dv.getFloat32(o, true), dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true)];
+        }
+        let h = ""; for (let i = 0; i < 80 && bytes[i]; i++) h += String.fromCharCode(bytes[i]);
+        solid = h.trim();
+      }
+    }
+    if (pts === null) {                                                 // ASCII STL
+      let text = ""; for (let i = 0; i < bytes.length; i += 65536) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 65536));
+      if (text.indexOf("facet") < 0) throw new Error("Not an STL file (no facets found)");
+      pts = [];
+      const re = /^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)/gm; let m;
+      while ((m = re.exec(text))) pts.push([+m[1], +m[2], +m[3]]);
+      const first = text.trimStart().split(/\r?\n/, 1)[0];
+      solid = first.startsWith("solid") ? first.slice(5).trim() : "";
+    }
+    if (pts.some(p => !p.every(Number.isFinite))) throw new Error("The STL file has unreadable coordinates");
+    return meshFromPoints(pts, solid || name);
+  }
+  function writeSTL(mesh, name = "crago-cla") {
+    const m = mesh.triangles.length, buf = new ArrayBuffer(84 + 50 * m), dv = new DataView(buf), u8 = new Uint8Array(buf);
+    for (let i = 0; i < Math.min(80, name.length); i++) u8[i] = name.charCodeAt(i) & 127;
+    dv.setUint32(80, m, true);
+    mesh.triangles.forEach((t, k) => {
+      const [a, b, c] = t.map(i => mesh.vertices[i]), n = cross3(sub3(b, a), sub3(c, a)), ln = norm3(n) || 1, o = 84 + 50 * k;
+      [n[0] / ln, n[1] / ln, n[2] / ln, ...a, ...b, ...c].forEach((x, j) => dv.setFloat32(o + 4 * j, x, true));
+    });
+    return u8;
+  }
+  function scaleMesh(mesh, f) { return { vertices: mesh.vertices.map(v => [v[0] * f, v[1] * f, v[2] * f]), triangles: mesh.triangles, name: mesh.name }; }
+
+  // ------------------------------------------------------------------ shapes (demo parts and tests)
+  // closed prismatic wall along +x from 2-D outer and inner loops (counter-clockwise, same point count)
+  function prismMesh(outer, inner, L) {
+    const n = outer.length, V = [], T = [];
+    for (const [P, x] of [[outer, 0], [outer, L], [inner, 0], [inner, L]]) for (const p of P) V.push([x, p[0], p[1]]);
+    const o0 = 0, o1 = n, i0 = 2 * n, i1 = 3 * n;
+    for (let k = 0; k < n; k++) {
+      const k2 = (k + 1) % n;
+      T.push([o0 + k, o0 + k2, o1 + k2], [o0 + k, o1 + k2, o1 + k], [i0 + k, i1 + k2, i0 + k2], [i0 + k, i1 + k, i1 + k2],
+             [o0 + k, i0 + k2, o0 + k2], [o0 + k, i0 + k, i0 + k2], [o1 + k, o1 + k2, i1 + k2], [o1 + k, i1 + k2, i1 + k]);
+    }
+    return { vertices: V, triangles: T, name: "" };
+  }
+  function circleLoop(R, n) { const out = []; for (let k = 0; k < n; k++) { const a = 2 * Math.PI * k / n; out.push([R * Math.cos(a), R * Math.sin(a)]); } return out; }
+  function rectLoop(b, d, perSide = 40) {
+    const c = [[b / 2, -d / 2], [b / 2, d / 2], [-b / 2, d / 2], [-b / 2, -d / 2]], out = [];
+    for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4]; for (let k = 0; k < perSide; k++) { const t = k / perSide; out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); } }
+    return out;
+  }
+  function tubeMesh(OD, wall, L, n = 360) { return Object.assign(prismMesh(circleLoop(OD / 2, n), circleLoop(OD / 2 - wall, n), L), { name: "demo tube" }); }
+  function boxMesh(b, d, wall, L, perSide = 40) { return Object.assign(prismMesh(rectLoop(b, d, perSide), rectLoop(b - 2 * wall, d - 2 * wall, perSide), L), { name: "demo box spar" }); }
+
+  // ------------------------------------------------------------------ axis and slicing
+  // symmetric 3x3 eigen-decomposition (Jacobi): eigenvalues and column eigenvectors
+  function eigSym3(A) {
+    const a = A.map(r => r.slice()), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let sweep = 0; sweep < 60; sweep++) {
+      const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+      if (off <= 1e-300 || off < 1e-15 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]))) break;
+      for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+        if (a[p][q] === 0) continue;
+        const th = (a[q][q] - a[p][p]) / (2 * a[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < 3; k++) { const akp = a[k][p], akq = a[k][q]; a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq; }
+        for (let k = 0; k < 3; k++) { const apk = a[p][k], aqk = a[q][k]; a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk; }
+        for (let k = 0; k < 3; k++) { const vkp = V[k][p], vkq = V[k][q]; V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq; }
+      }
+    }
+    return { values: [a[0][0], a[1][1], a[2][2]], vectors: V };
+  }
+  // beam axis = direction of largest spread of the vertices (PCA); returns origin (axis start), unit axis, length
+  function principalAxis(mesh) {
+    const v = mesh.vertices, n = v.length, c = [0, 0, 0];
+    for (const p of v) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }
+    c[0] /= n; c[1] /= n; c[2] /= n;
+    const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (const p of v) { const d = sub3(p, c); for (let i = 0; i < 3; i++) for (let j = i; j < 3; j++) C[i][j] += d[i] * d[j]; }
+    C[1][0] = C[0][1]; C[2][0] = C[0][2]; C[2][1] = C[1][2];
+    const e = eigSym3(C), k = e.values.indexOf(Math.max(...e.values));
+    let ax = unit3([e.vectors[0][k], e.vectors[1][k], e.vectors[2][k]]);
+    const big = ax.map(Math.abs).indexOf(Math.max(...ax.map(Math.abs)));
+    if (ax[big] < 0) ax = ax.map(x => -x);                              // point along +x/+y/+z of the CAD frame
+    let lo = Infinity, hi = -Infinity;
+    for (const p of v) { const s = dot3(sub3(p, c), ax); if (s < lo) lo = s; if (s > hi) hi = s; }
+    return { origin: [c[0] + lo * ax[0], c[1] + lo * ax[1], c[2] + lo * ax[2]], axis: ax, length: hi - lo };
+  }
+  // the same frame for a chosen axis (e.g. CAD X, Y or Z): origin at the part's start along that axis
+  function axisFrame(mesh, axis) {
+    const ax = unit3(axis), v = mesh.vertices, c = [0, 0, 0];
+    for (const p of v) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }
+    c[0] /= v.length; c[1] /= v.length; c[2] /= v.length;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of v) { const s = dot3(sub3(p, c), ax); if (s < lo) lo = s; if (s > hi) hi = s; }
+    return { origin: [c[0] + lo * ax[0], c[1] + lo * ax[1], c[2] + lo * ax[2]], axis: ax, length: hi - lo };
+  }
+  // right-handed section axes (u, w) with u × w = axis; w as close to `up` (CAD +z, or +y) as possible
+  function sectionBasis(axis, up) {
+    axis = unit3(axis);
+    if (!up) up = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+    const d = dot3(up, axis), w = unit3([up[0] - d * axis[0], up[1] - d * axis[1], up[2] - d * axis[2]]);
+    return { u: cross3(w, axis), w };
+  }
+  // closed loops (arrays of 3-D points) where the plane through `origin` with `normal` cuts the mesh
+  function sliceMesh(mesh, origin, normal) {
+    normal = unit3(normal);
+    const v = mesh.vertices, b = boundsOf(v), scale = Math.max(...b.size) || 1, eps = 1e-9 * scale;
+    const d = v.map(p => { const x = dot3(sub3(p, origin), normal); return Math.abs(x) < eps ? eps : x; });
+    const segs = [];
+    for (const ids of mesh.triangles) {
+      const ds = [d[ids[0]], d[ids[1]], d[ids[2]]];
+      if (!(Math.min(...ds) < 0 && Math.max(...ds) > 0)) continue;
+      const pts = [], keys = [];
+      for (const [a, c] of [[0, 1], [1, 2], [2, 0]]) {
+        if ((ds[a] < 0) !== (ds[c] < 0)) {
+          const s = ds[a] / (ds[a] - ds[c]), A = v[ids[a]], B = v[ids[c]];
+          pts.push([A[0] + s * (B[0] - A[0]), A[1] + s * (B[1] - A[1]), A[2] + s * (B[2] - A[2])]);
+          keys.push(Math.min(ids[a], ids[c]) + "," + Math.max(ids[a], ids[c]));   // edge id: exact chaining
+        }
+      }
+      if (pts.length === 2) segs.push([keys[0], keys[1], pts[0], pts[1]]);
+    }
+    const byEdge = new Map();
+    segs.forEach((sg, i) => { for (const k of [sg[0], sg[1]]) { if (!byEdge.has(k)) byEdge.set(k, []); byEdge.get(k).push(i); } });
+    const used = new Uint8Array(segs.length), loops = [];
+    for (let start = 0; start < segs.length; start++) {
+      if (used[start]) continue;
+      used[start] = 1;
+      const [k0, k1, p0, p1] = segs[start], loop = [p0, p1];
+      let endKey = k1;
+      while (endKey !== k0) {
+        const nxt = (byEdge.get(endKey) || []).filter(j => !used[j]);
+        if (!nxt.length) break;                                         // open chain (mesh not watertight)
+        const j = nxt[0]; used[j] = 1;
+        const [a, c, pa, pb] = segs[j];
+        if (a === endKey) { loop.push(pb); endKey = c; } else { loop.push(pa); endKey = a; }
+      }
+      const closed = endKey === k0, pts = closed ? loop.slice(0, -1) : loop;
+      if (pts.length >= 3) loops.push({ points: pts, closed });
+    }
+    return loops;
+  }
+
+  // ------------------------------------------------------------------ 2-D loop geometry
+  function toPlane(points3, origin, u, w) { return points3.map(p => { const r = sub3(p, origin); return [dot3(r, u), dot3(r, w)]; }); }
+  function polygonArea(p) {
+    let s1 = 0, s2 = 0; const n = p.length;
+    for (let i = 0; i < n; i++) { const q = p[(i + 1) % n]; s1 += p[i][0] * q[1]; s2 += q[0] * p[i][1]; }
+    return 0.5 * (s1 - s2);
+  }
+  function interp(x, xp, fp) {                                           // numpy.interp for increasing xp
+    if (x <= xp[0]) return fp[0];
+    const n = xp.length; if (x >= xp[n - 1]) return fp[n - 1];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xp[m] <= x) lo = m; else hi = m; }
+    const dx = xp[hi] - xp[lo]; return dx > 0 ? fp[lo] + (x - xp[lo]) * (fp[hi] - fp[lo]) / dx : fp[lo];
+  }
+  // n points equally spaced by arc length along a polyline
+  function resample(p, n, closed = true) {
+    const q = closed ? p.concat([p[0]]) : p, s = [0];
+    for (let i = 1; i < q.length; i++) s.push(s[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const xs = q.map(r => r[0]), ys = q.map(r => r[1]), total = s[s.length - 1], out = [];
+    const step = closed ? total / n : total / (n - 1);
+    for (let k = 0; k < n; k++) { const t = k * step; out.push([interp(t, s, xs), interp(t, s, ys)]); }
+    return out;
+  }
+  function nearestOnPolygon(pts, poly) {
+    const n = poly.length, near = [], dist = [];
+    for (const P of pts) {
+      let best = Infinity, bp = null;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i], b = poly[(i + 1) % n], ab = [b[0] - a[0], b[1] - a[1]], L2 = Math.max(ab[0] * ab[0] + ab[1] * ab[1], 1e-300);
+        const t = Math.min(1, Math.max(0, ((P[0] - a[0]) * ab[0] + (P[1] - a[1]) * ab[1]) / L2));
+        const q = [a[0] + t * ab[0], a[1] + t * ab[1]], dd = Math.hypot(P[0] - q[0], P[1] - q[1]);
+        if (dd < best) { best = dd; bp = q; }
+      }
+      near.push(bp); dist.push(best);
+    }
+    return { near, dist };
+  }
+  /* Wall mid-line (counter-clockwise, closed) and local thickness from the section's loops (2-D).
+     solid: the two largest loops are the outer and inner faces of a solid wall; surface: the largest
+     loop is the mid-line itself (the laminate gives the thickness); auto: solid when there are two. */
+  function wallFromLoops(loops2d, mode = "auto", n = 180) {
+    const loops = loops2d.slice().sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+    if (!loops.length) throw new Error("The cutting plane does not intersect the part");
+    if (mode === "auto") mode = loops.length >= 2 && Math.abs(polygonArea(loops[1])) > 0 ? "solid" : "surface";
+    const ccw = p => (polygonArea(p) > 0 ? p : p.slice().reverse());
+    const outer = ccw(loops[0]);
+    if (mode === "surface") return { mode, midline: resample(outer, n), thickness: null, outer, inner: null };
+    if (loops.length < 2) throw new Error("A solid wall needs an outer and an inner face: this cut has one loop (try the surface mode)");
+    const inner = ccw(loops[1]), ro = resample(outer, n), nr = nearestOnPolygon(ro, inner);
+    return { mode, midline: ro.map((p, i) => [0.5 * (p[0] + nr.near[i][0]), 0.5 * (p[1] + nr.near[i][1])]), thickness: nr.dist,
+             outer, inner, solidArea: polygonArea(outer) - polygonArea(inner) };
+  }
+
+  // ------------------------------------------------------------------ thin-walled section
+  // closed single-cell section: mid-line polygon and uniform wall t (exact integrals over straight segments)
+  function thinWallSection(midline, t) {
+    let p = midline.map(q => [q[0], q[1]]);
+    if (polygonArea(p) < 0) p = p.reverse();
+    const n = p.length, L = [];
+    let per = 0, cu = 0, cw = 0;
+    for (let i = 0; i < n; i++) { const q = p[(i + 1) % n], l = Math.hypot(q[0] - p[i][0], q[1] - p[i][1]); L.push(l); per += l; cu += 0.5 * (p[i][0] + q[0]) * l; cw += 0.5 * (p[i][1] + q[1]) * l; }
+    const centroid = [cu / per, cw / per];
+    let Iuu = 0, Iww = 0, Iuw = 0;
+    for (let i = 0; i < n; i++) {
+      const a = [p[i][0] - centroid[0], p[i][1] - centroid[1]], q = p[(i + 1) % n], b = [q[0] - centroid[0], q[1] - centroid[1]];
+      Iuu += L[i] * (a[0] * a[0] + a[0] * b[0] + b[0] * b[0]) / 3;
+      Iww += L[i] * (a[1] * a[1] + a[1] * b[1] + b[1] * b[1]) / 3;
+      Iuw += L[i] * (2 * a[0] * a[1] + a[0] * b[1] + b[0] * a[1] + 2 * b[0] * b[1]) / 6;
+    }
+    const enclosed = polygonArea(p);
+    return { midline: p, t, perimeter: per, area: per * t, centroid, Iuu: t * Iuu, Iww: t * Iww, Iuw: t * Iuw, enclosed, J: 4 * enclosed * enclosed * t / per,
+             points: p.map(q => [q[0] - centroid[0], q[1] - centroid[1]]) };
+  }
+  // internal loads at station x (0 = root) of a cantilever with tip forces along u and w, axial P and torque T
+  function cantileverLoads(L, x, P = 0, T = 0, Fu = 0, Fw = 0) {
+    const arm = L - x; return { N: P, Bu: -Fu * arm, Bw: -Fw * arm, Vu: Fu, Vw: Fw, T };
+  }
+  // Nx(s) and Nxy(s) at each mid-line point of a single-cell closed section with a uniform wall
+  function sectionRunningLoads(sec, loads) {
+    const p = sec.points, n = p.length, det = sec.Iuu * sec.Iww - sec.Iuw * sec.Iuw;
+    const solve2 = (x, y) => [(sec.Iww * x - sec.Iuw * y) / det, (sec.Iuu * y - sec.Iuw * x) / det];
+    const [a, b] = solve2(loads.Bu || 0, loads.Bw || 0), [a1, b1] = solve2(loads.Vu || 0, loads.Vw || 0);
+    const Nx = p.map(q => ((loads.N || 0) / sec.area + a * q[0] + b * q[1]) * sec.t);
+    const qb = [0], qbEnd = [], s = [0];
+    let acc = 0, mom = 0;
+    for (let i = 0; i < n; i++) {
+      const q = p[(i + 1) % n], L = Math.hypot(q[0] - p[i][0], q[1] - p[i][1]);
+      acc += (a1 * 0.5 * (p[i][0] + q[0]) + b1 * 0.5 * (p[i][1] + q[1])) * L;
+      qbEnd.push(-sec.t * acc);
+      if (i < n - 1) { qb.push(qbEnd[i]); s.push(s[i] + L); }
+      mom += 0.5 * (qb[i] + qbEnd[i]) * (p[i][0] * q[1] - p[i][1] * q[0]);
+    }
+    const q0 = ((loads.T || 0) - mom) / (2 * sec.enclosed);
+    return { s, Nx, Nxy: qb.map(v => v + q0), q0 };
+  }
+  /* first-ply failure of the laminate wall at every `every`-th mid-line point; the exact fast screen
+     (LL.fastFirstPlyFailure) runs at each point, and the critical point is confirmed with the standard solver */
+  function checkSection(lam, sec, loads, settings, dT = 0, dC = 0, every = 1) {
+    const st = Object.assign({}, LL.DEFAULT_SETTINGS, settings || {}), rl = sectionRunningLoads(sec, loads), idx = [];
+    for (let i = 0; i < rl.s.length; i += Math.max(1, every)) idx.push(i);
+    const R = idx.map(i => (rl.Nx[i] || rl.Nxy[i]) ? LL.fastFirstPlyFailure(lam, { N: [rl.Nx[i], 0, rl.Nxy[i]], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha) : Infinity);
+    let k = 0; R.forEach((r, j) => { if (r < R[k]) k = j; });
+    const i = idx[k], f = LL.firstPlyFailure(lam, { N: [rl.Nx[i], 0, rl.Nxy[i]], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha);
+    R[k] = f.R;
+    return { s: idx.map(j => rl.s[j]), points: idx.map(j => sec.points[j]), Nx: idx.map(j => rl.Nx[j]), Nxy: idx.map(j => rl.Nxy[j]), R, critical: k,
+             mode: f.critical.length ? f.critical[0].mode : "", plies: [...new Set(f.critical.map(c => c.ply))].sort((x, y) => x - y) };
+  }
+
+  // ------------------------------------------------------------------ one-call helpers
+  // cut the part at fractions of its length along the beam axis; one entry per station
+  function sectionsAlong(mesh, stations = [0, 0.25, 0.5, 0.75, 1], mode = "auto", n = 180, opts = {}) {
+    let { axis, origin, length } = opts;
+    const endMargin = opts.endMargin ?? 1e-3;
+    if (!axis) ({ origin, axis, length } = principalAxis(mesh));
+    axis = unit3(axis);
+    if (opts.rootAtEnd) { origin = [origin[0] + length * axis[0], origin[1] + length * axis[1], origin[2] + length * axis[2]]; axis = axis.map(x => -x); }
+    const { u, w } = sectionBasis(axis, opts.up), out = [];
+    for (const f of stations) {
+      const fe = Math.min(Math.max(f, endMargin), 1 - endMargin), o = [0, 1, 2].map(k => origin[k] + fe * length * axis[k]);
+      const loops = sliceMesh(mesh, o, axis), loops2 = loops.filter(l => l.closed).map(l => toPlane(l.points, o, u, w));
+      const entry = { fraction: f, x: fe * length, origin: o, loops: loops2, openChains: loops.filter(l => !l.closed).length };
+      if (loops2.length) { try { entry.wall = wallFromLoops(loops2, mode, n); } catch (e) { entry.error = e.message; } }
+      out.push(entry);
+    }
+    return { axis, origin, length, u, w, stations: out };
+  }
+  /* Whole-part check in internal units (mm, N, N·mm): the wall laminate at every station, with the part
+     treated as a cantilever rooted at the axis start and tip loads P (axial, tension +), T (torque about +x),
+     Fu and Fw (along the section axes; a downward load is Fw < 0). Geometry lengths must already be in mm. */
+  function checkPart(mesh, lam, tip, opts = {}) {
+    // opts.sections: a sectionsAlong result to reuse (cutting is the slow part for a large mesh)
+    const res = Object.assign({}, opts.sections || sectionsAlong(mesh, opts.stations || [0, 0.25, 0.5, 0.75, 1], opts.mode || "auto", opts.n || 180, opts));
+    const every = opts.every || 2, out = [];
+    for (const stn of res.stations) {
+      const e = Object.assign({}, stn);
+      if (stn.wall) {
+        const t = lam.h, sec = thinWallSection(stn.wall.midline, t);
+        e.section = sec;
+        if (stn.wall.thickness) { const th = stn.wall.thickness.slice().sort((a, b) => a - b); e.cadThickness = { median: th[th.length >> 1], min: th[0], max: th[th.length - 1] }; }
+        e.loads = cantileverLoads(res.length, stn.x, tip.P || 0, tip.T || 0, tip.Fu || 0, tip.Fw || 0);
+        if (tip.P || tip.T || tip.Fu || tip.Fw || opts.dT || opts.dC) e.check = checkSection(lam, sec, e.loads, opts.settings, opts.dT || 0, opts.dC || 0, every);
+      }
+      out.push(e);
+    }
+    let crit = null;
+    out.forEach((e, i) => { if (e.check && (!crit || e.check.R[e.check.critical] < crit.R)) crit = { station: i, R: e.check.R[e.check.critical], mode: e.check.mode, plies: e.check.plies }; });
+    return Object.assign(res, { stations: out, critical: crit });
+  }
+
+  /* STEP / IGES / BREP through OpenCascade (occt-import-js, LGPL-2.1, ~8 MB of WebAssembly). It is not
+     bundled into the single-file app: the first STEP or IGES file loads it from the jsDelivr CDN, which
+     needs an internet connection. The result is the same triangle mesh an STL gives. */
+  const OCCT_VERSION = "0.0.23", OCCT_CDN = `https://cdn.jsdelivr.net/npm/occt-import-js@${OCCT_VERSION}/dist/`;
+  let occtPromise = null;
+  function loadOCCT(base = OCCT_CDN) {
+    if (occtPromise) return occtPromise;
+    occtPromise = new Promise((resolve, reject) => {
+      if (typeof document === "undefined") { reject(new Error("STEP import in the browser only (use the Python CLI with node for files on disk)")); return; }
+      const s = document.createElement("script");
+      s.src = base + "occt-import-js.js"; s.async = true;
+      s.onload = () => { if (typeof root.occtimportjs !== "function") { reject(new Error("OpenCascade did not load")); return; }
+        root.occtimportjs({ locateFile: f => base + f }).then(resolve, reject); };
+      s.onerror = () => reject(new Error("Could not load OpenCascade from the CDN: STEP and IGES import need an internet connection the first time"));
+      document.head.appendChild(s);
+    }).catch(e => { occtPromise = null; throw e; });
+    return occtPromise;
+  }
+  function cadFormat(name) {
+    const ext = (name.split(".").pop() || "").toLowerCase();
+    return ext === "stl" ? "stl" : ["step", "stp"].includes(ext) ? "step" : ["iges", "igs"].includes(ext) ? "iges" : ["brep", "brp"].includes(ext) ? "brep" : null;
+  }
+  // tessellated OpenCascade result (occt-import-js "meshes") -> one triangle mesh in millimetres
+  function meshFromOCCT(result, name) {
+    if (!result || !result.success) throw new Error("OpenCascade could not read the file");
+    const pts = [];
+    for (const m of result.meshes) {
+      const P = m.attributes.position.array, I = m.index ? m.index.array : null, nt = I ? I.length : P.length / 3;
+      for (let k = 0; k < nt; k++) { const i = I ? I[k] : k; pts.push([P[3 * i], P[3 * i + 1], P[3 * i + 2]]); }
+    }
+    if (!pts.length) throw new Error("The file has no solid or surface geometry");
+    return meshFromPoints(pts, name);
+  }
+  async function readCAD(name, data, opts = {}) {
+    const fmt = cadFormat(name);
+    if (!fmt) throw new Error("Unsupported file type: use STL, STEP (.step/.stp), IGES (.iges/.igs) or BREP");
+    if (fmt === "stl") return Object.assign(readSTL(data, name), { format: "STL", unitsKnown: false });
+    const occt = await (opts.occt ? Promise.resolve(opts.occt) : loadOCCT(opts.base));
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    // STEP and IGES carry units: OpenCascade converts them to millimetres
+    const params = { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: opts.deflection || 0.0002, angularDeflection: opts.angle || 0.05 };
+    const r = fmt === "step" ? occt.ReadStepFile(bytes, params) : fmt === "iges" ? occt.ReadIgesFile(bytes, params) : occt.ReadBrepFile(bytes, params);
+    return Object.assign(meshFromOCCT(r, name), { format: fmt.toUpperCase(), unitsKnown: fmt !== "brep" });
+  }
+
+  const LLCAD = { readSTL, writeSTL, meshFromPoints, scaleMesh, boundsOf, prismMesh, circleLoop, rectLoop, tubeMesh, boxMesh, eigSym3, principalAxis, axisFrame,
+    sectionBasis, sliceMesh, toPlane, polygonArea, resample, nearestOnPolygon, wallFromLoops, thinWallSection, cantileverLoads,
+    sectionRunningLoads, checkSection, sectionsAlong, checkPart, loadOCCT, cadFormat, meshFromOCCT, readCAD, OCCT_VERSION };
+  if (typeof module !== "undefined" && module.exports) module.exports = LLCAD; else root.LLCAD = LLCAD;
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>/* Minimal .xlsx writer for Crago's CLA (no dependencies).
@@ -3022,12 +3433,16 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
     // AE design project defaults: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb (stored in N, mm)
     tube: { OD: 8 * 25.4, L: 36 * 25.4, T: 275000 * 4.4482216152605 * 25.4, P: 65000 * 4.4482216152605, V: 8000 * 4.4482216152605, x: 0, n: 36,
             result: null, error: "", light: null, lightErr: "", running: false, progress: "" },
+    // CAD part: mesh as read (file units) plus the view and load settings; loads default to the design project
+    cad: { raw: null, name: "", format: "", unitsKnown: false, fileUnits: null, axis: "auto", root: "start", mode: "auto", stations: "0, 0.25, 0.5, 0.75, 1",
+           P: 65000 * 4.4482216152605, T: 275000 * 4.4482216152605 * 25.4, Fdown: 8000 * 4.4482216152605, Fside: 0, sel: 0, busy: "", error: "", demo: "",
+           result: null, cacheKey: "", sections: null },
   };
   let toolsUnits = null;
   const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
   function tabTools(el, force) {
     if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
-    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube();
+    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderCad();
   }
   function buildTools(el) {
     const u = U(), mu = u.modulus, ms = toolState.micro;
@@ -3042,6 +3457,7 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
           <div class="field"><label for="tt-n">Stations around</label><input id="tt-n" type="number" min="4" max="360" step="1" value="${toolState.tube.n}"></div></div>
         <div class="row-actions"><button class="btn" id="tt-f06">Download tube .f06</button><button class="btn" id="tt-light">Find lightest tube wall</button><span class="tool-progress" id="tt-progress" aria-live="polite"></span></div>
         <div id="tt-out"></div><div id="tt-light-out"></div></div>
+      ${cadToolHTML(u)}
       <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
         <div class="tool-in">
           <fieldset><legend>Fiber</legend><div class="fields two">${mf("E1f", "E₁f", mu[1], ms.E1f * mu[0])}${mf("E2f", "E₂f", mu[1], ms.E2f == null ? null : ms.E2f * mu[0], true)}${mf("G12f", "G₁₂f", mu[1], ms.G12f * mu[0])}${mf("nu12f", "ν₁₂f", "", ms.nu12f)}</div></fieldset>
@@ -3105,6 +3521,7 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
     $("#tt-n", el).addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v >= 4 && v <= 360) { toolState.tube.n = v; renderTube(); } });
     $("#tt-f06", el).addEventListener("click", exportTubeF06);
     $("#tt-light", el).addEventListener("click", runTubeLight);
+    wireCad(el);
     el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
   }
   function renderMicro() {
@@ -3256,7 +3673,7 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLA v0.6";
+  const VERSION = "Crago's CLA v0.7";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -3402,6 +3819,203 @@ tr.crit td { font-weight: 600; background: var(--accent-wash); }
     if (pr) pr.events.forEach((e, i) => L.push(`cls.events(${i + 1}).R = ${num(e.R)}; cls.events(${i + 1}).plies = ${vec(e.plies)}; cls.events(${i + 1}).mode = ${str(e.mode)};`,
       `cls.events(${i + 1}).A = ${mat(sc(e.A, u.Nr[0]))}; cls.events(${i + 1}).B = ${mat(sc(e.B, u.B[0]))}; cls.events(${i + 1}).D = ${mat(sc(e.D, u.D[0]))};`));
     download(`crago_cla_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
+  }
+
+  // ------------------------------------------------------------------ CAD part: STL / STEP / IGES -> sections -> wall check
+  const CAD_UNITS = { mm: [1, "mm"], cm: [10, "cm"], m: [1000, "m"], in: [25.4, "in"], ft: [304.8, "ft"] };
+  const cadLoadF = { P: () => U().Bu[0], T: () => U().Du[0], Fdown: () => U().Bu[0], Fside: () => U().Bu[0] };
+  function cadToolHTML(u) {
+    const c = toolState.cad; if (!c.fileUnits) c.fileUnits = state.units === "US" ? "in" : "mm";
+    const sel = (id, opts, v, lab) => `<div class="field"><label for="${id}">${lab}</label><select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
+    return `<div class="tool" id="tool-cad"><h3>CAD part: cross-sections and a wall check</h3>
+        <p class="hint">Load a part from NX, SolidWorks, CATIA, Creo or another CAD program, saved as STL, STEP or IGES. The part is cut into cross-sections along its longest axis. For each section, thin-wall beam theory for a single closed cell gives the running loads all the way round the wall, and the current laminate is checked at every point with the sidebar criterion and temperatures. The part is a cantilever: fixed at the root end, with the loads below applied at the tip. Ply 1 is the outer surface. STL files carry no units, so pick the units the part was exported in; STEP and IGES carry their own. Those two need OpenCascade, about 8 MB, downloaded from the internet the first time.</p>
+        <div class="fields three">
+          <div class="field"><label for="tc-file">Part file <span class="unit">.stl .step .stp .iges .igs</span></label><input id="tc-file" type="file" accept=".stl,.step,.stp,.iges,.igs,.brep"></div>
+          ${sel("tc-demo", [["", "None"], ["tube", "Design-project tube, 8 in OD × 36 in"], ["box", "Box spar, 6 × 3 in × 48 in"]], c.demo, "Sample part")}
+          ${sel("tc-units", Object.keys(CAD_UNITS).map(k => [k, k]), c.fileUnits, "STL units")}
+          ${sel("tc-axis", [["auto", "Longest direction"], ["x", "CAD X"], ["y", "CAD Y"], ["z", "CAD Z"]], c.axis, "Beam axis")}
+          ${sel("tc-root", [["start", "Low end of the axis"], ["end", "High end of the axis"]], c.root, "Root (fixed end)")}
+          ${sel("tc-mode", [["auto", "Automatic"], ["solid", "Solid wall: outer and inner faces"], ["surface", "Surface: one loop is the mid-line"]], c.mode, "Wall from the CAD")}
+        </div>
+        <div class="fields three" id="tc-loads">
+          <div class="field"><label for="tc-stations">Stations <span class="unit">0 = root, 1 = tip</span></label><input id="tc-stations" value="${esc(c.stations)}"></div>
+          ${[["P", "Axial load P (tension +)", u.Bu], ["T", "Torque T about the axis", u.Du], ["Fdown", "Tip load down", u.Bu], ["Fside", "Tip load sideways (+u)", u.Bu]].map(([k, lab, uu]) =>
+            `<div class="field"><label for="tc-${k}">${lab} <span class="unit">${uu[1]}</span></label><input id="tc-${k}" data-k="${k}" type="number" step="any" value="${+(c[k] * uu[0]).toPrecision(7)}"></div>`).join("")}
+        </div>
+        <div class="row-actions"><button class="btn" id="tc-f06">Download section .f06</button><button class="btn" id="tc-stl">Download part as STL</button><span class="tool-progress" id="tc-progress" aria-live="polite"></span></div>
+        <div id="tc-out"></div></div>`;
+  }
+  function wireCad(el) {
+    const c = toolState.cad;
+    $("#tc-file", el).addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) loadCadFile(f); });
+    $("#tc-demo", el).addEventListener("change", e => { c.demo = e.target.value; if (c.demo) loadCadDemo(c.demo); });
+    $("#tc-units", el).addEventListener("change", e => { c.fileUnits = e.target.value; c.cacheKey = ""; renderCad(); });
+    $("#tc-axis", el).addEventListener("change", e => { c.axis = e.target.value; c.cacheKey = ""; c.sel = 0; renderCad(); });
+    $("#tc-root", el).addEventListener("change", e => { c.root = e.target.value; c.cacheKey = ""; renderCad(); });
+    $("#tc-mode", el).addEventListener("change", e => { c.mode = e.target.value; c.cacheKey = ""; renderCad(); });
+    let tmr = null; const later = () => { clearTimeout(tmr); tmr = setTimeout(renderCad, 200); };
+    $("#tc-stations", el).addEventListener("input", e => { c.stations = e.target.value; c.cacheKey = ""; later(); });
+    $$("#tc-loads input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { c[i.dataset.k] = v / cadLoadF[i.dataset.k](); later(); } }));
+    $("#tc-f06", el).addEventListener("click", exportCadF06);
+    $("#tc-stl", el).addEventListener("click", () => {
+      const m = cadMesh(); if (!m) { toast("Load a part first"); return; }
+      downloadBytes(`${(c.name || "part").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_")}_mm.stl`, LLCAD.writeSTL(m, (c.name || "part") + " (mm)"), "model/stl");
+      toast("STL written in millimetres");
+    });
+    $("#tc-out", el).addEventListener("click", e => { const r = e.target.closest("[data-stn]"); if (r) { c.sel = +r.dataset.stn; renderCad(); } });
+    $("#tc-out", el).addEventListener("keydown", e => { const r = e.target.closest("[data-stn]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); c.sel = +r.dataset.stn; renderCad(); } });
+  }
+  function cadProgress(msg) { const p = $("#tc-progress"); if (p) p.textContent = msg || ""; }
+  async function loadCadFile(file) {
+    const c = toolState.cad;
+    if (!LLCAD.cadFormat(file.name)) { c.error = "Use an STL, STEP (.step, .stp) or IGES (.iges, .igs) file."; renderCad(); return; }
+    c.busy = LLCAD.cadFormat(file.name) === "stl" ? "Reading the STL…" : "Loading OpenCascade and reading the file…"; cadProgress(c.busy);
+    try {
+      const mesh = await LLCAD.readCAD(file.name, await file.arrayBuffer());
+      Object.assign(c, { raw: mesh, name: file.name, format: mesh.format, unitsKnown: mesh.unitsKnown, demo: "", sel: 0, error: "", cacheKey: "" });
+      const d = $("#tc-demo"); if (d) d.value = "";
+    } catch (e) { c.error = e.message; }
+    c.busy = ""; cadProgress(""); renderCad();
+  }
+  function loadCadDemo(kind) {
+    const c = toolState.cad, IN = 25.4, h = lam ? lam.h : 0.1872 * IN;
+    const mesh = kind === "tube" ? LLCAD.tubeMesh(8 * IN, h, 36 * IN, 360) : LLCAD.boxMesh(6 * IN, 3 * IN, h, 48 * IN, 48);
+    Object.assign(c, { raw: mesh, name: kind === "tube" ? "Sample: design-project tube" : "Sample: box spar", format: "sample", unitsKnown: true, sel: 0, error: "", cacheKey: "" });
+    renderCad();
+  }
+  function cadMesh() {
+    const c = toolState.cad; if (!c.raw) return null;
+    const f = c.unitsKnown ? 1 : CAD_UNITS[c.fileUnits][0];
+    if (c.meshKey !== c.raw.name + c.raw.vertices.length + "|" + f || !c.mesh) { c.mesh = f === 1 ? c.raw : LLCAD.scaleMesh(c.raw, f); c.meshKey = c.raw.name + c.raw.vertices.length + "|" + f; }
+    return c.mesh;
+  }
+  function cadFrame(mesh) {
+    const a = toolState.cad.axis;
+    return a === "auto" ? LLCAD.principalAxis(mesh) : LLCAD.axisFrame(mesh, a === "x" ? [1, 0, 0] : a === "y" ? [0, 1, 0] : [0, 0, 1]);
+  }
+  function renderCad() {
+    const out = $("#tc-out"), c = toolState.cad; if (!out) return;
+    if (c.error && !c.raw) { out.innerHTML = `<p class="error-text">${esc(c.error)}</p>`; return; }
+    if (!c.raw) { out.innerHTML = `<p class="hint">No part loaded. Choose a file, or pick a sample part to see how it works.</p>`; return; }
+    if (!lam) { out.innerHTML = `<p class="error-text">Enter a valid stacking sequence first: it is the wall laminate.</p>`; return; }
+    const u = U(), L1 = u.length, nf = u.force, mesh = cadMesh();
+    const fr = numList(c.stations).filter(f => f >= 0 && f <= 1);
+    if (!fr.length) { out.innerHTML = `<p class="error-text">List at least one station between 0 (root) and 1 (tip).</p>`; return; }
+    let r;
+    try {
+      const key = [c.meshKey, c.axis, c.root, c.mode, fr.join(",")].join("|");
+      if (c.cacheKey !== key || !c.sections) {
+        const fm = cadFrame(mesh);
+        c.sections = LLCAD.sectionsAlong(mesh, fr, c.mode, 180, { axis: fm.axis, origin: fm.origin, length: fm.length, rootAtEnd: c.root === "end" });
+        c.cacheKey = key;
+      }
+      r = LLCAD.checkPart(mesh, lam, { P: c.P, T: c.T, Fu: c.Fside, Fw: -c.Fdown }, { sections: c.sections, settings: { criterion: state.criterion, f12: state.f12 }, dT: dT(), dC: state.dC, every: 2 });
+      c.result = r; c.error = "";
+    } catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; c.result = null; return; }
+    if (c.sel >= r.stations.length) c.sel = 0;
+    const b = LLCAD.boundsOf(mesh.vertices), ax = r.axis.map(v => (Math.abs(v) < 5e-10 ? 0 : v));
+    const crit = r.critical, cs = crit ? r.stations[crit.station] : null, ck = cs ? cs.check : null;
+    const thick = r.stations.filter(s => s.cadThickness).map(s => s.cadThickness.median), tMed = thick.length ? thick.sort((a, b2) => a - b2)[thick.length >> 1] : null;
+    const tWarn = tMed && Math.abs(tMed - lam.h) > 0.05 * lam.h;
+    const allR = r.stations.filter(s => s.check).map(s => s.check.R[s.check.critical]);
+    const head = crit ? `<p><b>Lowest R = ${fmtR(crit.R)}</b> (margin ${isFinite(crit.R) ? (crit.R - 1 >= 0 ? "+" : "−") + Math.abs(crit.R - 1).toFixed(3) : "∞"}) at the station ${fmt(cs.x * L1[0], 4)} ${L1[1]} from the root,
+        at (u, w) = (${ck.points[ck.critical].map(v => fmt((Math.abs(v) < 1e-6 * r.length ? 0 : v) * L1[0], 4)).join(", ")}) ${L1[1]} from the section centroid: ${esc(LL.modeLabel(crit.mode, false))} in ${plyList(crit.plies)}${crit.R < 1 ? ". This wall fails before the full load" : ""}.
+        Nx = ${fmt(ck.Nx[ck.critical] * nf[0], 5)}, Nxy = ${fmt(ck.Nxy[ck.critical] * nf[0], 5)} ${nf[1]} there.</p>` : `<p>Enter a load to check the wall.</p>`;
+    const missing = r.stations.filter(s => !s.wall).map(s => `${+s.fraction.toFixed(3)}${s.openChains ? ` (${s.openChains} open edge chains: the mesh is not closed)` : s.error ? ` (${esc(s.error)})` : ""}`);
+    out.innerHTML = head + `<p class="hint">${esc(c.name)}${c.format !== "sample" ? ` (${c.format})` : ""}: ${mesh.vertices.length.toLocaleString()} vertices, ${mesh.triangles.length.toLocaleString()} triangles, ${fmt(b.size[0] * L1[0], 4)} × ${fmt(b.size[1] * L1[0], 4)} × ${fmt(b.size[2] * L1[0], 4)} ${L1[1]}${c.unitsKnown || c.format === "sample" ? "" : ` (file coordinates read as ${c.fileUnits})`}.
+        Beam axis (${ax.map(v => +v.toFixed(4)).join(", ")}) in CAD coordinates, ${fmt(r.length * L1[0], 5)} ${L1[1]} long, root at the ${c.root === "end" ? "high" : "low"} end. Section axes: w is CAD ${Math.abs(r.axis[2]) < 0.9 ? "+Z" : "+Y"} (up), u = w × axis.
+        Cuts at the root and tip faces are moved 0.1% of the length inside the part.</p>
+      ${tWarn ? `<p class="warn-text">The CAD wall is ${fmt(tMed * L1[0], 4)} ${L1[1]} thick (median), the laminate ${fmt(lam.h * L1[0], 4)} ${L1[1]}. The check uses the CAD mid-line with the laminate thickness.</p>` : ""}
+      ${missing.length ? `<p class="warn-text">No closed section at station ${missing.join(", ")}.</p>` : ""}
+      <div class="tbl-wrap"><table><thead><tr><th class="l">Station</th><th>x from root <span class="unit">${L1[1]}</span></th><th class="l">Wall</th><th>CAD t <span class="unit">${L1[1]}</span></th>
+        <th>Enclosed area <span class="unit">${L1[1]}²</span></th><th>Iuu / Iww <span class="unit">${L1[1]}⁴</span></th><th>J <span class="unit">${L1[1]}⁴</span></th><th>Lowest R</th><th class="l">Failure there</th></tr></thead><tbody>
+        ${r.stations.map((s, i) => { const k = s.check, L4 = L1[0] ** 4, sc = s.section;
+          return `<tr data-stn="${i}" tabindex="0" class="${crit && i === crit.station ? "crit " : ""}${i === c.sel ? "sel" : ""}" aria-selected="${i === c.sel}" title="Show this section">
+            <td class="l">${i + 1}${i === c.sel ? " ▸" : ""}</td><td>${fmt(s.x * L1[0], 4)}</td><td class="l">${s.wall ? `${s.wall.mode}, ${s.loops.length} loop${s.loops.length === 1 ? "" : "s"}` : "none"}</td>
+            <td>${s.cadThickness ? fmt(s.cadThickness.median * L1[0], 4) : "–"}</td><td>${sc ? fmt(sc.enclosed * L1[0] ** 2, 5) : "–"}</td>
+            <td>${sc ? fmt(sc.Iuu * L4, 4) + " / " + fmt(sc.Iww * L4, 4) : "–"}</td><td>${sc ? fmt(sc.J * L4, 4) : "–"}</td>
+            <td>${k ? `<b>${fmtR(k.R[k.critical])}</b>` : "–"}</td><td class="l">${k ? esc(LL.modeLabel(k.mode, false)) + ", " + plyList(k.plies) : ""}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      <div class="grid2 cad-views"><figure class="cad-fig">${cadSectionSVG(r, c.sel, L1, nf)}</figure><figure class="cad-fig">${cadPartSVG(r, L1, allR)}</figure></div>`;
+  }
+  // shade from R: darker = lower R (closer to failure), one hue; lo and hi are the range across the part
+  const cadShade = (R, lo, hi) => (!isFinite(R) ? 0.15 : hi - lo < 1e-9 ? 1 : 0.2 + 0.8 * Math.min(1, Math.max(0, (hi - R) / (hi - lo))));
+  function cadSectionSVG(r, i, L1, nf) {
+    const s = r.stations[i]; if (!s || !s.section) return `<p class="hint">No closed section at station ${i + 1}.</p>`;
+    const sec = s.section, cen = sec.centroid, k = s.check, W = 380, pad = 46, foot = 34;
+    const loops = [s.wall.outer, s.wall.inner].filter(Boolean).map(L => L.map(p => [p[0] - cen[0], p[1] - cen[1]]));
+    const all = loops.length ? loops.flat() : sec.points;
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), sx = Math.max(...xs) - Math.min(...xs) || 1, sy = Math.max(...ys) - Math.min(...ys) || 1;
+    const sc = Math.min((W - 2 * pad) / sx, 250 / sy), H = Math.round(sy * sc + 2 * pad + foot), mx = (Math.max(...xs) + Math.min(...xs)) / 2, my = (Math.max(...ys) + Math.min(...ys)) / 2;
+    const X = p => W / 2 + (p[0] - mx) * sc, Y = p => (H - foot) / 2 - (p[1] - my) * sc, P = p => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`;
+    const wallPath = loops.length === 2 ? `<path d="M${loops[0].map(P).join("L")}Z M${loops[1].map(P).join("L")}Z" fill="var(--rule-2)" fill-rule="evenodd" stroke="var(--ink-3)" stroke-width="0.8"/>`
+      : `<path d="M${sec.points.map(P).join("L")}Z" fill="none" stroke="var(--rule)" stroke-width="${Math.max(3, lam.h * sc)}"/>`;
+    let marks = "", label = "", lo = 0, hi = 1;
+    if (k) {
+      const fin = k.R.filter(isFinite); lo = fin.length ? Math.min(...fin) : 0; hi = fin.length ? Math.max(...fin) : 1;
+      const n = k.points.length;
+      for (let j = 0; j < n; j++) {
+        const a = k.points[j], bb = k.points[(j + 1) % n], o = cadShade(k.R[j], lo, hi);
+        marks += `<path d="M${P(a)}L${P(bb)}" stroke="var(--accent)" stroke-opacity="${o.toFixed(3)}" stroke-width="5" stroke-linecap="butt"><title>s = ${fmt(k.s[j] * L1[0], 4)} ${L1[1]}: Nx ${fmt(k.Nx[j] * nf[0], 5)}, Nxy ${fmt(k.Nxy[j] * nf[0], 5)} ${nf[1]}, R ${fmtR(k.R[j])}</title></path>`;
+      }
+      const q = k.points[k.critical], d = Math.hypot(q[0], q[1]) || 1, lx = X(q) + 14 * q[0] / d, ly = Y(q) - 14 * q[1] / d, Rc = k.R[k.critical];
+      marks += `<circle cx="${X(q).toFixed(1)}" cy="${Y(q).toFixed(1)}" r="7" fill="none" stroke="${Rc < 1 ? "var(--critical)" : "var(--ink)"}" stroke-width="1.6"/>`;
+      label = `<text x="${Math.min(W - 6, Math.max(6, lx)).toFixed(1)}" y="${Math.min(H - foot - 4, Math.max(14, ly + 4)).toFixed(1)}" text-anchor="${q[0] >= 0 ? "start" : "end"}" class="cad-lab b">R = ${fmtR(Rc)}</text>`;
+    }
+    const o = [W / 2 - mx * sc, (H - foot) / 2 + my * sc], al = 26;
+    const axes = `<g class="cad-axes"><path d="M${o[0]},${o[1]}h${al}M${o[0]},${o[1]}v${-al}" stroke="var(--ink-3)" stroke-width="1" marker-end="url(#cad-arr)"/>
+      <text x="${o[0] + al + 4}" y="${o[1] + 4}" class="cad-lab">u</text><text x="${o[0] - 3}" y="${o[1] - al - 5}" class="cad-lab">w</text></g>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cross-section at station ${i + 1}, shaded by strength ratio">
+      <defs><marker id="cad-arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L6,3L0,6Z" fill="var(--ink-3)"/></marker></defs>
+      ${wallPath}${marks}${axes}${label}
+      <text x="${W / 2}" y="${H - 22}" text-anchor="middle" class="cad-lab b">Station ${i + 1}, ${fmt(s.x * L1[0], 4)} ${L1[1]} from the root, seen from the tip</text>
+      <text x="${W / 2}" y="${H - 7}" text-anchor="middle" class="cad-lab">${k ? `Darker = lower R (${fmtR(lo)} to ${fmtR(hi)}). Hover the wall for loads.` : "No load applied"}</text></svg>`;
+  }
+  function cadPartSVG(r, L1, allR) {
+    const W = 420, yaw = 28 * Math.PI / 180, pitch = 22 * Math.PI / 180, rings = [];
+    const proj = (x, a, b) => { const x1 = x * Math.cos(yaw) - a * Math.sin(yaw), a1 = x * Math.sin(yaw) + a * Math.cos(yaw); return [x1, b * Math.cos(pitch) + a1 * Math.sin(pitch)]; };
+    r.stations.forEach((s, i) => { if (!s.wall) return; const loop = s.wall.outer || s.wall.midline; rings.push({ i, x: s.x, pts: loop.map(p => proj(s.x, p[0], p[1])), raw: loop, R: s.check ? s.check.R[s.check.critical] : Infinity }); });
+    if (!rings.length) return "";
+    const axisPts = [proj(0, 0, 0), proj(r.length, 0, 0)], all = rings.flatMap(g => g.pts).concat(axisPts);
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), pad = 34, sy = Math.max(...ys) - Math.min(...ys) || 1, sc = Math.min((W - 2 * pad) / (Math.max(...xs) - Math.min(...xs) || 1), 250 / sy);
+    const H = Math.round(sy * sc + 2 * pad + 40);
+    const X = p => pad + (p[0] - Math.min(...xs)) * sc, Y = p => pad + (Math.max(...ys) - p[1]) * sc, P = p => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`;
+    const fin = allR.filter(isFinite), lo = fin.length ? Math.min(...fin) : 0, hi = fin.length ? Math.max(...fin) : 1;
+    // four lines along the part through each ring's extreme points (top, bottom, sides) outline the shape
+    const ext = [p => p[1], p => -p[1], p => p[0], p => -p[0]].map(f => rings.map(g => { let best = 0; g.raw.forEach((q, j) => { if (f(q) > f(g.raw[best])) best = j; }); return g.pts[best]; }));
+    const minR = Math.min(...rings.map(g => g.R));
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Part view: sections along the beam axis, shaded by their lowest strength ratio">
+      <path d="M${P(axisPts[0])}L${P(axisPts[1])}" stroke="var(--ink-3)" stroke-dasharray="4 4" fill="none"/>
+      ${ext.map(line => `<path d="M${line.map(P).join("L")}" stroke="var(--ink-3)" stroke-width="0.8" fill="none"/>`).join("")}
+      ${rings.map(g => `<path d="M${g.pts.map(P).join("L")}Z" fill="none" stroke="var(--accent)" stroke-opacity="${cadShade(g.R, lo, hi).toFixed(3)}" stroke-width="${g.i === toolState.cad.sel ? 3.2 : 2}"><title>Station ${g.i + 1}, ${fmt(g.x * L1[0], 4)} ${L1[1]} from the root: lowest R ${fmtR(g.R)}</title></path>`).join("")}
+      ${rings.map(g => { const top = g.pts.reduce((a, p) => (p[1] > a[1] ? p : a), g.pts[0]); return `<text x="${X(top).toFixed(1)}" y="${(Y(top) - 7).toFixed(1)}" text-anchor="middle" class="cad-lab${g.R === minR ? " b" : ""}">${fmtR(g.R)}</text>`; }).join("")}
+      ${[[rings[0], "root"], [rings[rings.length - 1], "tip"]].filter(([g]) => g).map(([g, t]) => { const bot = g.pts.reduce((a, p) => (p[1] < a[1] ? p : a), g.pts[0]);
+        return `<text x="${X(bot).toFixed(1)}" y="${(Y(bot) + 15).toFixed(1)}" text-anchor="middle" class="cad-lab">${rings.length === 1 ? "station" : t === "root" ? `root end, ${fmt(g.x * L1[0], 3)} ${L1[1]}` : `${fmt(g.x * L1[0], 4)} ${L1[1]}`}</text>`; }).join("")}
+      <text x="${W / 2}" y="${H - 7}" text-anchor="middle" class="cad-lab">Lowest R at each station; darker = lower. Click a table row to see its section.</text></svg>`;
+  }
+  function exportCadF06() {
+    const c = toolState.cad; if (!lam) return; renderCad();
+    const r = c.result; if (!r) { toast("Load a part first"); return; }
+    const s = r.stations[c.sel]; if (!s || !s.check) { toast("The selected station has no closed section or no load"); return; }
+    const { x, mats } = resultsModel(), base = f06Base(x, mats), k = s.check;
+    const elements = k.points.map((q, i) => {
+      const load = { N: [k.Nx[i], 0, k.Nxy[i]], M: [0, 0, 0], dT: dT(), dC: state.dC };
+      const applied = LL.solve(lam, load.N, load.M, load.dT, load.dC), ps = LL.plyStrengths(lam, load, state.criterion, null, state.f12, 0);
+      return { eid: 1001 + i, label: `s = ${+(k.s[i] * x.len[0]).toPrecision(6)} ${x.len[1]} along the mid-line, (u, w) = (${+(q[0] * x.len[0]).toPrecision(5)}, ${+(q[1] * x.len[0]).toPrecision(5)})`,
+               F: [k.Nx[i] * x.Nr[0], 0, k.Nxy[i] * x.Nr[0]], M: [0, 0, 0], Q: [0, 0], plies: f06Plies(applied, ps, x) };
+    });
+    const sec = s.section, L4 = x.len[0] ** 4, Rc = k.R[k.critical];
+    const model = Object.assign(base, { title: "CRAGO'S CLA CAD SECTION", version: VERSION.replace("Crago's CLA ", "CRAGO'S CLA "),
+      subtitle: `${(c.name || "PART").toUpperCase().slice(0, 60)}; P ${+(c.P * x.B[0]).toPrecision(6)} ${x.B[1]}, T ${+(c.T * x.D[0]).toPrecision(6)} ${x.D[1]}, TIP DOWN ${+(c.Fdown * x.B[0]).toPrecision(6)}, SIDE ${+(c.Fside * x.B[0]).toPrecision(6)} ${x.B[1]}`,
+      label: `STATION ${c.sel + 1}: X = ${+(s.x * x.len[0]).toPrecision(6)} ${x.len[1]} FROM ROOT, ${elements.length} ELEMENTS AROUND THE MID-LINE`, units: x.name,
+      notes: f06Notes(x).concat([`Ply 1 is the outer surface; laminate x = beam axis, y = along the mid-line (s counter-clockwise seen from the tip)`,
+        `Section: perimeter ${+(sec.perimeter * x.len[0]).toPrecision(6)} ${x.len[1]}, enclosed area ${+(sec.enclosed * x.len[0] ** 2).toPrecision(6)}, Iuu ${+(sec.Iuu * L4).toPrecision(6)}, Iww ${+(sec.Iww * L4).toPrecision(6)}, Iuw ${+((Math.abs(sec.Iuw) < 1e-9 * Math.sqrt(sec.Iuu * sec.Iww) ? 0 : sec.Iuw) * L4).toPrecision(4)}, J ${+(sec.J * L4).toPrecision(6)} (${x.len[1]} units)`,
+        `Beam axis (${r.axis.map(v => +v.toFixed(5)).join(", ")}) in CAD coordinates, length ${+(r.length * x.len[0]).toPrecision(6)} ${x.len[1]}; cantilever fixed at the root`,
+        `Critical element ${1001 + k.critical}: strength ratio ${+Rc.toPrecision(6)}, margin ${isFinite(Rc) ? (Rc - 1).toFixed(4) : "inf"}, ${LL.modeLabel(k.mode, false)}`,
+        "Running loads from single-cell closed-section thin-wall theory; shell buckling not included"]),
+      subcase: { id: 1, elements } });
+    download(`crago_cla_section_${c.sel + 1}_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+    toast("Section .f06 written");
   }
 
   function tubeInputs() { const t = toolState.tube; return { geom: { OD: t.OD, L: t.L }, loads: { T: t.T, P: t.P, V: t.V }, x: t.x, n: t.n }; }

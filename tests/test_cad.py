@@ -142,3 +142,71 @@ def test_surface_mode_and_open_mesh(tmp_path):
     m.triangles = m.triangles[4:]
     loops = slice_mesh(m, [L / 2, 0, 0], [1, 0, 0])
     assert loops and not any(lp["closed"] for lp in loops)
+
+
+# ---- STEP / IGES through OpenCascade (occt-import-js under Node.js); skipped when it is not installed
+FIXTURES = __import__("pathlib").Path(__file__).resolve().parents[1] / "ui" / "tests" / "fixtures"
+
+
+def _occt_available():
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        return False
+    root = FIXTURES.parents[2]
+    r = subprocess.run(["node", "-e", "require.resolve('occt-import-js')"], cwd=root, capture_output=True)
+    return r.returncode == 0
+
+
+needs_occt = pytest.mark.skipif(not _occt_available(), reason="Node.js with occt-import-js not installed (npm install occt-import-js)")
+
+
+def test_read_cad_rejects_unknown_types(tmp_path):
+    from layuplab.cad import read_cad
+    f = tmp_path / "part.sldprt"
+    f.write_bytes(b"x")
+    with pytest.raises(ValueError, match="Unsupported CAD file type"):
+        read_cad(f)
+
+
+def test_read_cad_reads_stl_directly(tube_files):
+    from layuplab.cad import read_cad
+    d, *_ = tube_files
+    assert len(read_cad(d / "tube_bin.stl").triangles) == 8 * 720
+
+
+@needs_occt
+def test_step_tube_in_inches_matches_the_tube_formulas(monkeypatch):
+    """True-cylinder STEP tube written in inches: OpenCascade converts to mm; sections and R match the tube check."""
+    from layuplab.analysis import Settings
+    from layuplab.cad import read_cad
+    from layuplab.tube import TubeGeometry, TubeLoads, check_tube
+    monkeypatch.chdir(FIXTURES.parents[2])
+    m = read_cad(FIXTURES / "tube_in.step")
+    assert m.units_note.endswith("millimetres")
+    size = np.ptp(m.vertices, axis=0)
+    assert size == pytest.approx([36 * IN, 8 * IN, 8 * IN], abs=0.05)
+    origin, ax, L = principal_axis(m)
+    st = sections_along(m, stations=(0.0, 0.5))["stations"]
+    wall = st[1]["wall"]
+    assert wall["mode"] == "solid" and np.median(wall["thickness"]) == pytest.approx(0.1872 * IN, rel=2e-4)
+    lam = Laminate.from_notation("[(0/±45/90)_2/(0/±45)_2/0_4]s", "AS4/3501-6 tape (AE project)")
+    sec = ThinWallSection(st[0]["wall"]["midline"], lam.h)
+    Rm = 4 * IN - lam.h / 2
+    assert sec.Iww == pytest.approx(np.pi * Rm ** 3 * lam.h, rel=2e-3)
+    loads = cantilever_loads(L, st[0]["x"], P=65000 * LBF, T=275000 * LBF * IN, Fw=-8000 * LBF)
+    chk = check_section(lam, sec, loads, Settings("max_strain"), every=2)
+    ref = check_tube(lam, TubeGeometry(8 * IN, 36 * IN), TubeLoads(275000 * LBF * IN, 65000 * LBF, 8000 * LBF), Settings("max_strain"),
+                     x=st[0]["x"], n=90)
+    assert chk.R[chk.critical] == pytest.approx(ref.critical.R, rel=5e-3)
+
+
+@needs_occt
+def test_step_box_spar_in_mm(monkeypatch):
+    from layuplab.cad import read_cad
+    monkeypatch.chdir(FIXTURES.parents[2])
+    m = read_cad(FIXTURES / "box_spar_mm.step")
+    assert np.ptp(m.vertices, axis=0) == pytest.approx([1219.2, 152.4, 76.2], abs=1e-6)
+    wall = sections_along(m, stations=(0.5,))["stations"][0]["wall"]
+    assert np.median(wall["thickness"]) == pytest.approx(4.75, rel=1e-6)
+    assert ThinWallSection(wall["midline"], 4.75).enclosed == pytest.approx((152.4 - 4.75) * (76.2 - 4.75), rel=5e-3)

@@ -19,7 +19,9 @@ jobs:
           node-version: "22"
 
       - name: Install
-        run: pip install -e ".[test]"
+        run: |
+          pip install -e ".[test]"
+          npm install --no-save --no-package-lock occt-import-js@0.0.23   # OpenCascade, for the STEP import tests
 
       - name: Python tests (CLT, failure, progressive, interlaminar)
         run: pytest -q

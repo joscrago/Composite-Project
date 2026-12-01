@@ -35,7 +35,7 @@ Open `ui/crago-cla.html` in any browser; nothing to install. The same file is bu
 | Envelope | FPF, ultimate, and no-residual-stress envelopes in Nx–Ny, Nx–Nxy or Ny–Nxy |
 | Interlaminar | τxz/τyz through the thickness from Qx/Qy, and the free-edge σz sign at each interface (Pagano–Pipes) |
 | Design checks | Symmetry, balance, 10% rule, ply blocking, outer ±45, 0/90 jumps, D16/D26, and bolted-joint 40/50/10 guidance |
-| Tools | Thin-walled tube under T, P and V (design project defaults), with a tube `.f06` and a thinnest-wall search; micromechanics with a Vf ± spread table (and "make a material" from the estimate); [Q] and [Q̄] at any list of angles with ply CTE and orientation-error tables; stacking-order search for D11…D66 or \|D16\| + \|D26\|; lightest-layup search for the sidebar loads, criterion and temperatures |
+| Tools | Thin-walled tube under T, P and V (design project defaults), with a tube `.f06` and a thinnest-wall search; CAD part import (STL, STEP, IGES) with a wall check at every section (see [CAD import](#cad-import)); micromechanics with a Vf ± spread table (and "make a material" from the estimate); [Q] and [Q̄] at any list of angles with ply CTE and orientation-error tables; stacking-order search for D11…D66 or \|D16\| + \|D26\|; lightest-layup search for the sidebar loads, criterion and temperatures |
 
 The Example menu has the course homework problems ready to open: the `[0/±45/±22.5/90]s` laminate under Nx and Mx, the −65 °F and 250 °F cases with 350 °F cure residual stress, and `[45,-45,0,90]os` under combined load.
 
@@ -43,7 +43,7 @@ The Example menu has the course homework problems ready to open: the `[0/±45/±
 
 **Results workbook.** Export → *Results workbook (Excel)* writes nine sheets: Summary, Plies (t and z), Materials, Q and Qbar, ABD (with named ranges `A_matrix`, `B_matrix`, `D_matrix`, `ABD`, `abd`), Constants, Response (top/mid/bottom of every ply, applied and residual), Failure, and Progressive ([A], [B], [D] after each event). Every number is full double precision in one consistent unit set (SI: N, mm, MPa, °C; US: lbf, in, psi, °F), so `A = ΣQ̄·t` and `{ε⁰; κ} = [abd]{N; M}` hold without unit conversion. *MATLAB / Octave script* writes the same values into a struct named `cls`.
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 6,449 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, and the tube. Rebuild after editing `ui/src/` with `python ui/build.py`.
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 19,013 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, the tube, and the CAD pipeline (`ui/src/cad.js`). Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
@@ -87,32 +87,43 @@ Progressive failure:
 
 ---
 
-## CAD import (groundwork)
+## CAD import
 
-NX `.prt` and SolidWorks `.sldprt` are proprietary formats that need the vendors' own kernels, so the import path is the neutral formats every CAD tool exports. **STL works now** (Python, no dependencies); **STEP and IGES** are next, through an OpenCascade WebAssembly build (occt-import-js) that tessellates them into the same triangle mesh.
+NX `.prt` and SolidWorks `.sldprt` are proprietary formats that need the vendors' own kernels, so the import uses the neutral formats every CAD program exports: **STL, STEP and IGES**. STL needs nothing. STEP, IGES and BREP go through [OpenCascade](https://dev.opencascade.org) in its WebAssembly build, [occt-import-js](https://github.com/kovacsv/occt-import-js) (LGPL-2.1), which tessellates the B-rep into the same triangle mesh and converts the file's units to millimetres.
+
+**In the app** (Tools tab, *CAD part*): choose a file, or one of the two sample parts. Then set the STL units, the beam axis and which end is the root, and the tip loads. The app cuts the part at the stations you list and checks the current laminate all the way round every section with the sidebar criterion and temperatures. It shows:
+- a table of section properties and the lowest R at each station
+- the selected section, shaded by R, with the critical point marked
+- a 3-D view of the sections along the part
+- a `.f06` download for the selected section
+- the part as STL (so a STEP file becomes an STL in millimetres)
+
+OpenCascade is about 8 MB, so it is not built into the single-file app: the first STEP or IGES file loads it from the jsDelivr CDN, which needs an internet connection.
+
+**From Python:**
 
 ```bash
-# export the part from NX / SolidWorks as STL (binary or ASCII), in inches or mm
-crago-cla section part.stl --units US --stations 0,0.5,1
+# STL: say what units the CAD export used
 crago-cla section part.stl --units US --layup "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --P 65000 --T 275000 --Fw -8000 -c max_strain
+# STEP / IGES: needs Node.js and, once,  npm install occt-import-js
+crago-cla section part.step --units US --stations 0,0.5,1 --layup "[(0/±45/90)_2/(0/±45)_2/0_4]s" -m "as4 tape" --P 65000 --T 275000 --Fw -8000
 ```
 
-`layuplab/cad.py`:
-1. Reads the STL and welds its vertices.
-2. Finds the beam axis (largest spread of the geometry).
-3. Cuts the part with planes along that axis and chains the cuts into closed loops.
-4. Turns each cut into a wall mid-line:
+`layuplab/cad.py` (mirrored by `ui/src/cad.js`):
+1. `read_cad` reads STL directly, or STEP/IGES/BREP through occt-import-js under Node.js, and welds the vertices.
+2. `principal_axis` finds the beam axis (largest spread of the geometry); a CAD axis can be chosen instead.
+3. `slice_mesh` cuts the part with planes along that axis and chains the cuts into closed loops.
+4. `wall_from_loops` turns each cut into a wall mid-line:
    * from two nested loops for a solid wall, which also gives the local thickness
    * from one loop for a surface model
-5. Computes thin-walled section properties: centroid, I<sub>uu</sub>, I<sub>ww</sub>, I<sub>uw</sub>, enclosed area, J.
+5. `ThinWallSection` computes thin-walled section properties: centroid, I<sub>uu</sub>, I<sub>ww</sub>, I<sub>uw</sub>, enclosed area, J.
+6. `section_running_loads` and `check_section`: a general single-cell closed-section solver gives Nx(s) and Nxy(s) around any closed shape from N, both bending moments, both shears and the torque, and the laminate is checked at every point. For a circle it reproduces the tube module exactly. Box sections match the closed-form bending, Bredt torsion and web shear flows.
 
-A general single-cell closed-section solver then gives Nx(s) and Nxy(s) around any closed shape from N, both bending moments, both shears and the torque, and checks the laminate at every point. For a circle it reproduces the tube module exactly. Box sections match the closed-form bending, Bredt torsion and web shear flows.
+Conventions: the part is a cantilever fixed at the root, loaded at the tip. Section axis w is the CAD +Z direction (or +Y when the beam runs along Z), u = w × axis, and s runs counter-clockwise seen from the tip. Ply 1 is the outer surface. Cuts at the end faces are moved 0.1% of the length inside the part.
 
 Planned next:
-- STEP/IGES import in the app
 - multi-cell and open sections
 - regions with different laminates (modulus-weighted sections)
-- a 3D view of the part coloured by margin
 - a NASTRAN round trip: write PCOMP/MAT8 cards for PATRAN, then read element forces back from the `.f06` for ply checks
 
 ## What it solves: the analysis chain
@@ -201,7 +212,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 153 checks, including:
+`pytest` runs 157 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -214,9 +225,9 @@ These are typical published values for teaching and preliminary design. They are
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
 * Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
-* CAD groundwork: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected.
+* CAD import: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected. A true-cylinder STEP tube written in inches (`ui/tests/make_step.py`) comes back in millimetres with the right wall, I within 0.2% and R within 0.5% of the tube formulas.
 * Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
-* The browser engine matches Python to within 1e-7 or better in all 6,449 cross-validation checks (tube stations and the tube's thinnest-wall search included). Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
+* The browser engine matches Python to within 1e-7 or better in all 19,013 cross-validation checks (tube stations, the tube's thinnest-wall search, and the CAD pipeline from STL bytes to mid-lines, section properties, running loads and R at every point of four test parts included). With occt-import-js installed, 19 more checks read the STEP test parts. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.
@@ -231,14 +242,14 @@ The model uses plane stress per ply and perfect bonding. Interlaminar shear come
 layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  cad.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
 tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
-ui/         crago-cla.html (built app)  build.py  src/{engine.js, xlsx.js, f06.js, app.js, styles.css, index.html}
-            fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
+ui/         crago-cla.html (built app)  build.py  src/{engine.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
+            fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs on every push and pull request. It runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
+`.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
 
 ## How this was built
 
