@@ -158,6 +158,29 @@ This log documents how Crago's CLS (working name LayupLab) is built with an AI c
 
 ---
 
+## Session 6 (2026-12-01, after midnight): CAD import groundwork (v0.6)
+
+**Prompts (verbatim):**
+> can we work towards importing a CAD file such as Nx, Solidworks, and other common engineering CAD tools
+
+> since usage is running out, just start the base work to incorporate CAD imports for the future. I will do all the project calculations tomorrow after you finish the scheduled work
+
+**Approach:** Native NX and SolidWorks files need the vendors' own kernels, so the plan targets the neutral exports. STL comes first (no dependencies), then STEP/IGES through an OpenCascade WebAssembly build. The engineering value of an import is turning a shape into running loads, so the base work goes all the way from STL to a laminate check: slicing, wall extraction, section properties, and a general single-cell closed-section shear-flow solver.
+
+**Verification performed:**
+- The general solver reproduces the tube module's formulas for a circle.
+- A rotated tube STL gives the right axis, wall thickness, I and J.
+- Box sections match closed-form I, J, Bredt torsion and the web shear flow.
+- Binary and ASCII STL read identically.
+- An open mesh is detected.
+- The CLI result for the design-project tube from an STL in inches matches the `tube` command (R ≈ 0.650 at about 46–50° from the top).
+
+**Issues caught during review:**
+1. **Mirrored angle label in the tube module.** Deriving the general shear-flow signs showed that the tube's θ had been documented in the mirror direction. Every R and margin was unaffected, because the same set of (Nx, Nxy) pairs occurs around the tube; only the label changed. It is now "counter-clockwise looking at the tip end", consistent with the general solver.
+2. **Unit mix-up in the first CLI run.** The laminate thickness in mm was applied to geometry read in inches (wall shown as 3.434 in). The laminate check itself was already converted correctly; the display now converts too.
+
+---
+
 ## Session template
 
 **Goal:**

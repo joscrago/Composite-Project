@@ -87,6 +87,34 @@ Progressive failure:
 
 ---
 
+## CAD import (groundwork)
+
+NX `.prt` and SolidWorks `.sldprt` are proprietary formats that need the vendors' own kernels, so the import path is the neutral formats every CAD tool exports. **STL works now** (Python, no dependencies); **STEP and IGES** are next, through an OpenCascade WebAssembly build (occt-import-js) that tessellates them into the same triangle mesh.
+
+```bash
+# export the part from NX / SolidWorks as STL (binary or ASCII), in inches or mm
+crago-cls section part.stl --units US --stations 0,0.5,1
+crago-cls section part.stl --units US --layup "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --P 65000 --T 275000 --Fw -8000 -c max_strain
+```
+
+`layuplab/cad.py`:
+1. Reads the STL and welds its vertices.
+2. Finds the beam axis (largest spread of the geometry).
+3. Cuts the part with planes along that axis and chains the cuts into closed loops.
+4. Turns each cut into a wall mid-line:
+   * from two nested loops for a solid wall, which also gives the local thickness
+   * from one loop for a surface model
+5. Computes thin-walled section properties: centroid, I<sub>uu</sub>, I<sub>ww</sub>, I<sub>uw</sub>, enclosed area, J.
+
+A general single-cell closed-section solver then gives Nx(s) and Nxy(s) around any closed shape from N, both bending moments, both shears and the torque, and checks the laminate at every point. For a circle it reproduces the tube module exactly. Box sections match the closed-form bending, Bredt torsion and web shear flows.
+
+Planned next:
+- STEP/IGES import in the app
+- multi-cell and open sections
+- regions with different laminates (modulus-weighted sections)
+- a 3D view of the part coloured by margin
+- a NASTRAN round trip: write PCOMP/MAT8 cards for PATRAN, then read element forces back from the `.f06` for ply checks
+
 ## What it solves: the analysis chain
 
 | # | Tool | What is computed | Module |
@@ -106,6 +134,7 @@ Progressive failure:
 | 13 | Interlaminar shear | τxz, τyz through the thickness from transverse shear resultants Qx, Qy, by integrating equilibrium (course notes; isotropic check 1.5 Q/t) | `clt.py` |
 | 14 | Free-edge indicator | Sign and relative size of interlaminar σz at each interface from the moment of the CLT σy (or σx) above it (Pagano–Pipes) | `clt.py` |
 | 15 | Envelopes | FPF and ultimate envelopes in N<sub>x</sub>–N<sub>y</sub>, with and without residual stress | `analysis.py` |
+| 15a | CAD sections | STL read, beam-axis detection, plane slicing into loops, wall mid-line and thickness, thin-walled section properties, general closed-section running loads and wall checks | `cad.py` |
 | 15b | Thin-walled tube | Running loads around a cantilevered circular tube from T, P and a tip load; first-ply failure at every station; section stiffness, tip deflection and twist | `tube.py` |
 | 16 | Design searches | Best stacking order for one D term (exhaustive over distinct orders, kept symmetric); lightest symmetric layup that carries a load case (exhaustive by ply count, 10% rule and balance optional) | `design.py` |
 | 17 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON; in the app, an Excel workbook and a MATLAB script | `report.py`, `ui/src/xlsx.js` |
@@ -172,7 +201,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 147 checks, including:
+`pytest` runs 153 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -185,6 +214,7 @@ These are typical published values for teaching and preliminary design. They are
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
 * Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
+* CAD groundwork: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected.
 * Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
 * The browser engine matches Python to within 1e-7 or better in all 6,449 cross-validation checks (tube stations and the tube's thinnest-wall search included). Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
@@ -198,9 +228,9 @@ The model uses plane stress per ply and perfect bonding. Interlaminar shear come
 ## Project layout
 
 ```
-layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  report.py  cli.py
+layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  cad.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
 ui/         crago-cls.html (built app)  build.py  src/{engine.js, xlsx.js, f06.js, app.js, styles.css, index.html}
             fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
 examples/   angle_survey.py  configs/*.json  reports/*.html

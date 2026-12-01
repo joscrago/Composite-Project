@@ -5,14 +5,17 @@ laminate wall uniform around the circumference:
 
     R      = OD/2 - h/2                         mid-surface radius
     M(x)   = V (L - x)                          bending moment at station x (x = 0 at the root)
-    Nx(θ)  = P / (2πR) + M cos θ / (π R²)       axial + bending   (θ measured from the top; a
-                                                downward tip load puts the top in tension)
+    Nx(θ)  = P / (2πR) + M cos θ / (π R²)       axial + bending   (θ measured from the top,
+                                                counter-clockwise as seen looking at the tip end;
+                                                a downward tip load puts the top in tension)
     Nxy(θ) = T / (2πR²) + V sin θ / (π R)       torsion (Bredt) + transverse shear flow
     Ny     = 0                                  no internal pressure
 
 The wall is checked as a laminate under (Nx, 0, Nxy) at every station, with residual thermal
 stress from ΔT held fixed (first-ply failure load factor R, same definition as everywhere
-else). Laminate axis x is the tube axis and y the hoop direction; ply 1 is the outer surface.
+else). Laminate axis x is the tube axis and y the hoop direction, positive in the direction of
+increasing θ; ply 1 is the outer surface. T is right-handed about the tip end's outward axis. The
+general section solver in cad.py reproduces these formulas for a circular mid-line (tested).
 
 Section stiffness uses the laminate's in-plane constants: EA = Ex h 2πR, EI = Ex h π R³,
 GJ = Gxy h 2π R³, and the thin-tube shear stiffness G A_s with A_s = π R h. Tip deflection is
@@ -47,7 +50,7 @@ class TubeLoads:
 
 @dataclass
 class Station:
-    theta: float       # degrees from the top, positive toward +y
+    theta: float       # degrees from the top, counter-clockwise looking at the tip end
     Nx: float
     Nxy: float
     R: float

@@ -64,7 +64,10 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [ ] Hot/wet knockdowns of matrix-dominated properties (from the Environmental Effects notes)
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)
-- [ ] Geometry import for non-circular sections and other shapes (section file → running loads per station)
+- [x] CAD groundwork (v0.6): STL import, beam-axis detection, slicing into sections, wall mid-line and thickness, thin-walled section properties, general single-cell closed-section running loads and wall checks (CLI `section`)
+- [ ] STEP/IGES import (OpenCascade WebAssembly, occt-import-js) and STL import in the browser app, with a 3D view coloured by margin
+- [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
+- [ ] NASTRAN round trip: write PCOMP/MAT8 (.bdf) for PATRAN, read element forces back from .f06 for ply checks
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)
 
 ## Phase 4 (weeks 7–8): Verification and presentation
