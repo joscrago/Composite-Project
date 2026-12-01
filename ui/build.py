@@ -11,15 +11,22 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
 
 
+# IBM Plex Sans and Plex Sans Condensed (SIL OFL 1.1, ui/fonts/OFL-IBM-Plex.txt), subset to Latin, Greek,
+# sub/superscripts and the math symbols the app uses
+FONTS = {"SANS_REGULAR": "IBMPlexSans-Regular", "SANS_MEDIUM": "IBMPlexSans-Medium", "SANS_SEMIBOLD": "IBMPlexSans-SemiBold",
+         "SANS_ITALIC": "IBMPlexSans-Italic", "COND_REGULAR": "IBMPlexSansCondensed-Regular", "COND_MEDIUM": "IBMPlexSansCondensed-Medium"}
+
+
 def font(name: str) -> str:
-    data = (HERE / "fonts" / f"FiraSans-{name}.woff2").read_bytes()
+    data = (HERE / "fonts" / f"{name}.woff2").read_bytes()
     return "data:font/woff2;base64," + base64.b64encode(data).decode()
 
 
 def main() -> Path:
     css = (SRC / "styles.css").read_text(encoding="utf-8")
-    for key, name in (("REGULAR", "Regular"), ("MEDIUM", "Medium"), ("SEMIBOLD", "SemiBold"), ("ITALIC", "Italic")):
+    for key, name in FONTS.items():
         css = css.replace(f"__FONT_{key}__", font(name))
+    assert "__FONT_" not in css, "unknown font placeholder in styles.css"
     html = (SRC / "index.html").read_text(encoding="utf-8")
     library = (HERE.parent / "layuplab" / "data" / "materials.json").read_text(encoding="utf-8")
     library_js = "window.LL_LIBRARY_DATA = " + json.dumps(json.loads(library), ensure_ascii=False, separators=(",", ":")) + ";"
