@@ -31,6 +31,7 @@
       <div class="menu-list" role="menu">
         <button role="menuitem" data-export="xlsx">Results workbook (Excel)<small>ABD and its inverse, Q, Q̄, z, ply stresses and strains, failure and every event</small></button>
         <button role="menuitem" data-export="matlab">MATLAB / Octave script (.m)<small>The same values as variables in a struct named cls</small></button>
+        <button role="menuitem" data-export="f06">NASTRAN-style output (.f06)<small>Bulk data echo, PCOMP equivalents, ply stresses, strains, failure indices</small></button>
         <button role="menuitem" data-export="json">Results (JSON)<small>Everything computed, internal SI units</small></button>
         <button role="menuitem" data-export="csv">Ply stresses (CSV)<small>Top, mid and bottom of every ply</small></button>
         <button role="menuitem" data-export="print">Print or save as PDF<small>All tabs on one report</small></button>
@@ -141,7 +142,7 @@
     <section class="panel" id="panel-design" role="tabpanel" hidden></section>
     <section class="panel" id="panel-tools" role="tabpanel" hidden></section>
     <p class="footnote">Classical Laminate Theory (plane stress per ply, perfect bonding) with linear hygrothermal residual stress and ply-discount progressive failure.
-      Library materials are typical published values for coursework and preliminary design, not design allowables. Crago’s CLS v0.4, by Josh Crago.</p>
+      Library materials are typical published values for coursework and preliminary design, not design allowables. Crago’s CLS v0.5, by Josh Crago.</p>
   </main>
 </div>
 <dialog class="mat-dialog" id="mat-dialog" aria-labelledby="md-title">
@@ -178,6 +179,7 @@
 <script>/*__LIBRARY__*/</script>
 <script>/*__ENGINE__*/</script>
 <script>/*__XLSX__*/</script>
+<script>/*__F06__*/</script>
 <script>/*__APP__*/</script>
 </body>
 </html>

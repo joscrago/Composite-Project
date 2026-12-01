@@ -1144,12 +1144,15 @@
     order: { term: "D66", maximize: true, result: null, error: "" },
     light: { angles: { 0: true, 45: true, 90: true, 30: false, 60: false, 22.5: false, 15: false }, balanced: true, odd: true, rule10: true,
              R: 1, maxPlies: 16, result: null, error: "", running: false, progress: "" },
+    // AE design project defaults: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb (stored in N, mm)
+    tube: { OD: 8 * 25.4, L: 36 * 25.4, T: 275000 * 4.4482216152605 * 25.4, P: 65000 * 4.4482216152605, V: 8000 * 4.4482216152605, x: 0, n: 36,
+            result: null, error: "", light: null, lightErr: "", running: false, progress: "" },
   };
   let toolsUnits = null;
   const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
   function tabTools(el, force) {
     if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
-    renderMicro(); renderQbar(); renderOrder(); renderLight();
+    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube();
   }
   function buildTools(el) {
     const u = U(), mu = u.modulus, ms = toolState.micro;
@@ -1157,6 +1160,13 @@
     const tagOpts = state.mats.map(r => `<option value="${r.tag}"${r.tag === toolState.qbar.tag ? " selected" : ""}>${r.tag}: ${esc(matOf(r).name)}</option>`).join("");
     const L = toolState.light;
     el.innerHTML = `<p class="lede">Calculators for the lamina and layup questions the main analysis doesn't answer directly. They use the units selected at the top of the page.</p>
+      <div class="tool" id="tool-tube"><h3>Thin-walled tube under torsion, axial load and a tip load</h3>
+        <p class="hint">Cantilevered circular tube (the AE design project). The current laminate is the wall, ply 1 on the outside; laminate x is the tube axis and y the hoop direction. Running loads from thin-wall beam theory are checked at every station around the circumference at the chosen distance from the root, with the sidebar criterion and temperatures. Shell buckling is not included yet.</p>
+        <div class="fields three" id="tt-fields">${[["OD", "Outer diameter", u.length], ["L", "Length, root to tip", u.length], ["T", "Torque T", u.Du], ["P", "Axial load P (tension +)", u.Bu],
+          ["V", "Tip load V (downward +)", u.Bu], ["x", "Station from root", u.length]].map(([k, lab, uu]) => `<div class="field"><label for="tt-${k}">${lab} <span class="unit">${uu[1]}</span></label><input id="tt-${k}" data-k="${k}" type="number" step="any" value="${+(toolState.tube[k] * uu[0]).toPrecision(7)}"></div>`).join("")}
+          <div class="field"><label for="tt-n">Stations around</label><input id="tt-n" type="number" min="4" max="360" step="1" value="${toolState.tube.n}"></div></div>
+        <div class="row-actions"><button class="btn" id="tt-f06">Download tube .f06</button><button class="btn" id="tt-light">Find lightest tube wall</button><span class="tool-progress" id="tt-progress" aria-live="polite"></span></div>
+        <div id="tt-out"></div><div id="tt-light-out"></div></div>
       <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
         <div class="tool-in">
           <fieldset><legend>Fiber</legend><div class="fields two">${mf("E1f", "E₁f", mu[1], ms.E1f * mu[0])}${mf("E2f", "E₂f", mu[1], ms.E2f == null ? null : ms.E2f * mu[0], true)}${mf("G12f", "G₁₂f", mu[1], ms.G12f * mu[0])}${mf("nu12f", "ν₁₂f", "", ms.nu12f)}</div></fieldset>
@@ -1215,6 +1225,11 @@
     $("#tl-R", el).addEventListener("input", e => (L.R = parseFloat(e.target.value) || 1));
     $("#tl-max", el).addEventListener("input", e => (L.maxPlies = Math.max(2, Math.min(60, parseInt(e.target.value, 10) || 16))));
     $("#tl-run", el).addEventListener("click", runLight);
+    const tuF = { OD: () => U().length[0], L: () => U().length[0], x: () => U().length[0], T: () => U().Du[0], P: () => U().Bu[0], V: () => U().Bu[0] };
+    $$("#tt-fields input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { toolState.tube[i.dataset.k] = v / tuF[i.dataset.k](); toolState.tube.light = null; renderTube(); } }));
+    $("#tt-n", el).addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v >= 4 && v <= 360) { toolState.tube.n = v; renderTube(); } });
+    $("#tt-f06", el).addEventListener("click", exportTubeF06);
+    $("#tt-light", el).addEventListener("click", runTubeLight);
     el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
   }
   function renderMicro() {
@@ -1366,7 +1381,7 @@
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLS v0.4";
+  const VERSION = "Crago's CLS v0.5";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -1513,6 +1528,122 @@
       `cls.events(${i + 1}).A = ${mat(sc(e.A, u.Nr[0]))}; cls.events(${i + 1}).B = ${mat(sc(e.B, u.B[0]))}; cls.events(${i + 1}).D = ${mat(sc(e.D, u.D[0]))};`));
     download(`crago_cls_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
   }
+
+  function tubeInputs() { const t = toolState.tube; return { geom: { OD: t.OD, L: t.L }, loads: { T: t.T, P: t.P, V: t.V }, x: t.x, n: t.n }; }
+  function renderTube() {
+    const out = $("#tt-out"), t = toolState.tube; if (!out) return;
+    if (!lam) { out.innerHTML = `<p class="error-text">Enter a valid stacking sequence first.</p>`; return; }
+    let r;
+    try { const ti = tubeInputs(); r = LL.checkTube(lam, ti.geom, ti.loads, { criterion: state.criterion, f12: state.f12 }, ti.x, ti.n, dT(), state.dC); t.result = r; t.error = ""; }
+    catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; t.result = null; return; }
+    const u = U(), c = r.critical, nf = u.force, L1 = u.length;
+    const step = Math.max(1, Math.round(t.n / 12)), rows = r.stations.filter((s, i) => i % step === 0 || i === r.criticalIndex);
+    out.innerHTML = `<p><b>Critical station: θ = ${+c.theta.toFixed(2)}° from the top</b> at ${fmt(t.x * L1[0], 4)} ${L1[1]} from the root. Nx = ${fmt(c.Nx * nf[0], 5)}, Nxy = ${fmt(c.Nxy * nf[0], 5)} ${nf[1]}.
+        First-ply failure R = <b>${fmtR(c.R)}</b> (margin ${isFinite(c.R) ? (c.R - 1 >= 0 ? "+" : "−") + Math.abs(c.R - 1).toFixed(3) : "∞"}), ${esc(LL.modeLabel(c.mode, false))} in ${plyList(c.plies)}${c.R < 1 ? ", so this wall fails before the full load" : ""}.</p>
+      <div class="grid2"><div class="tbl-wrap"><table class="kv"><tbody>
+        <tr><td class="l">Mid-surface radius / wall thickness</td><td>${fmt(r.radius * L1[0], 5)} / ${fmt(r.h * L1[0], 4)} ${L1[1]}</td></tr>
+        <tr><td class="l">Bending moment at this station</td><td>${fmt(r.moment * u.Du[0], 5)} ${u.Du[1]}</td></tr>
+        <tr><td class="l">EA / EI / GJ</td><td>${fmt(r.EA * u.Bu[0], 4)} ${u.Bu[1]} / ${fmt(r.EI * u.Du[0] * L1[0], 4)} / ${fmt(r.GJ * u.Du[0] * L1[0], 4)} ${u.Bu[1]}·${L1[1]}²</td></tr>
+        <tr><td class="l">Tip deflection (bending + shear)</td><td>${fmt(r.tipDeflection * L1[0], 4)} ${L1[1]} (bending alone ${fmt(r.tipDeflectionBending * L1[0], 4)})</td></tr>
+        <tr><td class="l">Tip twist / axial stretch</td><td>${fmt(r.tipTwistDeg, 4)}° / ${fmt(r.stretch * L1[0], 4)} ${L1[1]}</td></tr>
+      </tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th class="l">θ</th><th>Nx <span class="unit">${nf[1]}</span></th><th>Nxy <span class="unit">${nf[1]}</span></th><th>R</th></tr></thead><tbody>
+        ${rows.map(s => `<tr${s === c ? ' class="crit"' : ""}><td class="l">${+s.theta.toFixed(2)}°</td><td>${fmt(s.Nx * nf[0], 5)}</td><td>${fmt(s.Nxy * nf[0], 5)}</td><td>${fmtR(s.R)}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+    renderTubeLight();
+  }
+  let tubeJob = null;
+  function runTubeLight() {
+    const t = toolState.tube, L = toolState.light;
+    if (t.running) { tubeJob = null; t.running = false; t.progress = "Stopped."; renderTubeLight(); return; }
+    const angles = Object.keys(L.angles).filter(a => L.angles[a]).map(Number);
+    if (!angles.length) { t.lightErr = "Pick at least one angle in the lightest-layup section."; renderTubeLight(); return; }
+    const ti = tubeInputs(), mat = matOf(state.mats[0]), env = [dT(), state.dC], nS = Math.min(ti.n, 24);
+    let it;
+    try { it = LL.lightestLayupSteps(mat, h => LL.tubeStationLoads(ti.geom, ti.loads, h, ti.x, nS, env[0], env[1]), { criterion: state.criterion, f12: state.f12 },
+      { angles, balanced: L.balanced, allowOdd: L.odd, minFamily: L.rule10 ? 10 : 0, requiredR: L.R, maxPlies: Math.max(L.maxPlies, 60) }); }
+    catch (e) { t.lightErr = e.message; renderTubeLight(); return; }
+    t.lightErr = ""; t.light = null; t.running = true; t.progress = "Searching…"; t.lightCtx = { R: L.R, rule10: L.rule10, nS };
+    const job = {}; tubeJob = job; renderTubeLight();
+    const step = () => {
+      if (tubeJob !== job) return;
+      const t0 = performance.now();
+      try { for (;;) { const r = it.next();
+          if (r.done) { t.light = r.value; t.running = false; t.progress = ""; tubeJob = null; renderTubeLight(); return; }
+          t.progress = `Searching ${r.value.n} plies… ${r.value.evaluated.toLocaleString()} layups checked`;
+          if (performance.now() - t0 > 40) break; } }
+      catch (e) { t.lightErr = e.message; t.running = false; tubeJob = null; renderTubeLight(); return; }
+      const pg = $("#tt-progress"); if (pg) pg.textContent = t.progress;
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+  }
+  function renderTubeLight() {
+    const out = $("#tt-light-out"), t = toolState.tube; if (!out) return;
+    const b = $("#tt-light"); if (b) b.textContent = t.running ? "Stop" : "Find lightest tube wall";
+    const pg = $("#tt-progress"); if (pg) pg.textContent = t.progress || "";
+    if (t.lightErr) { out.innerHTML = `<p class="error-text">${esc(t.lightErr)}</p>`; return; }
+    const r = t.light; if (!r) { out.innerHTML = ""; return; }
+    const u = U();
+    out.innerHTML = (r.nPlies ? `<p><b>${r.nPlies} plies</b> (${fmt(r.nPlies * matOf(state.mats[0]).t_ply * u.length[0], 4)} ${u.length[1]}) is the thinnest wall of material A that reaches R ≥ ${t.lightCtx.R} at all ${t.lightCtx.nS} stations around the tube, using the angles and rules set in the lightest-layup section below (${r.evaluated.toLocaleString()} layups checked). The loads have no moments, so ply order does not change R; one order of each ply mix is shown.</p>`
+      : `<p class="error-text">No wall up to ${Math.max(toolState.light.maxPlies, 60)} plies reaches R ≥ ${t.lightCtx.R}. If the best R stops rising as plies are added, residual thermal stress governs; check the cure and service temperatures and the criterion.</p>`) +
+      (r.passing.length ? `<div class="tbl-wrap"><table><thead><tr><th class="l">Stacking sequence</th><th>R</th><th class="l">Mode</th><th class="l">Family 0/±45/90</th><th></th></tr></thead><tbody>
+        ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, false))}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}</tbody></table></div>` : "");
+  }
+
+  // ---- NASTRAN/PATRAN-style .f06
+  const FT = { max_stress: "STRESS", max_strain: "STRAIN", tsai_hill: "HILL", tsai_wu: "TSAI", hashin: "HASHIN" };
+  function f06Base(x, mats) {
+    const mlist = [...mats.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)), mid = {}; mlist.forEach(([tg], i) => (mid[tg] = i + 1));
+    const st = x.stress[0];
+    return { mid, materials: mlist.map(([tg, m]) => ({ mid: mid[tg], name: `${tg}: ${m.name}`, E1: m.E1 * st, E2: m.E2 * st, nu12: m.nu12, G12: m.G12 * st,
+        rho: null, a1: m.alpha1 * x.cte[0], a2: m.alpha2 * x.cte[0], tref: x.temp(state.Tcure), Xt: m.Xt * st, Xc: m.Xc * st, Yt: m.Yt * st, Yc: m.Yc * st, S: m.S * st })),
+      pcomp: { pid: 1, z0: -lam.h / 2 * x.len[0], ft: FT[state.criterion] || state.criterion.toUpperCase(),
+        plies: lam.plies.map(p => ({ mid: mid[p.tag || "A"], t: p.t * x.len[0], theta: p.angle })) },
+      equivalent: { h: lam.h * x.len[0], A: lam.A.map(r => r.map(v => v * x.Nr[0])), B: lam.B.map(r => r.map(v => v * x.B[0])), D: lam.D.map(r => r.map(v => v * x.D[0])) } };
+  }
+  function f06Plies(applied, strengths, x) {
+    return applied.plies.map((p, k) => ({ ply: k + 1, s: p.stress_12[1].map(v => v * x.stress[0]), e: p.strain_12[1].slice(),
+      fi: strengths[k].fi, R: strengths[k].R, mode: LL.modeLabel(strengths[k].mode, LL.isFabric(lam.plies[k].mat)), location: strengths[k].location }));
+  }
+  function f06Notes(x) {
+    return [`Laminate ${state.layup.replace(/±/g, "+-").replace(/∓/g, "-+")} (${lam.plies.length} plies), ply 1 at Z0 = -T/2; element normal = course +z`,
+      "Classical laminate theory results written in MSC Nastran .f06 layout; each element is one laminate load point, not a finite element",
+      `Failure theory ${LL.CRITERION_NAMES[state.criterion]}; residual stress from delta T = ${+(dT() * x.dT[0]).toPrecision(6)} ${x.dT[1]} (stress-free ${+x.temp(state.Tcure).toFixed(2)}, service ${+x.temp(state.Tservice).toFixed(2)} ${x.tunit})`,
+      "Ply stresses and strains are at each ply mid-plane in material axes (1 = fiber/warp); strains are mechanical; failure index is the largest over the ply"];
+  }
+  function exportF06() {
+    const { x, r, mats } = resultsModel(), base = f06Base(x, mats);
+    const pr = r.progressive;
+    const model = Object.assign(base, { title: "CRAGO'S CLS LAMINATE ANALYSIS", version: VERSION.replace("Crago's CLS ", "CRAGO'S CLS "), subtitle: "LAMINATE " + state.layup.replace(/±/g, "+-").replace(/∓/g, "-+"),
+      label: "SINGLE LAMINATE LOAD POINT", units: x.name, notes: f06Notes(x),
+      subcase: { id: 1, elements: [{ eid: 1, label: "", F: state.N.map(v => v * x.Nr[0]), M: state.M.map(v => v * x.Mr[0]), Q: [0, 0], plies: f06Plies(r.applied, r.plyStrengths, x) }] },
+      events: pr ? pr.events.map(e => ({ step: e.step, R: e.R, plies: e.plies, mode: e.detail || e.mode, trigger: e.trigger, Ex: e.after.Ex * x.stress[0], Ey: e.after.Ey * x.stress[0], Gxy: e.after.Gxy * x.stress[0] })) : [] });
+    download(`crago_cls_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+  }
+  function exportTubeF06() {
+    const t = toolState.tube; if (!lam) return; renderTube(); if (!t.result) return;
+    const { x, mats } = resultsModel(), base = f06Base(x, mats), r = t.result, st = { criterion: state.criterion, f12: state.f12 };
+    const elements = r.stations.map((s, i) => {
+      const load = { N: [s.Nx, 0, s.Nxy], M: [0, 0, 0], dT: dT(), dC: state.dC };
+      const applied = LL.solve(lam, load.N, load.M, load.dT, load.dC), ps = LL.plyStrengths(lam, load, state.criterion, null, state.f12, 0);
+      return { eid: 1001 + i, label: `theta = ${+s.theta.toFixed(3)} deg from the top, x = ${+(t.x * x.len[0]).toPrecision(6)} ${x.len[1]} from the root`,
+               F: [s.Nx * x.Nr[0], 0, s.Nxy * x.Nr[0]], M: [0, 0, 0], Q: [0, 0], plies: f06Plies(applied, ps, x) };
+    });
+    const c = r.critical;
+    const model = Object.assign(base, { title: "CRAGO'S CLS THIN-WALLED TUBE", version: VERSION.replace("Crago's CLS ", "CRAGO'S CLS "),
+      subtitle: `TUBE OD ${+(t.OD * x.len[0]).toPrecision(6)} L ${+(t.L * x.len[0]).toPrecision(6)} ${x.len[1]}; T ${+(t.T * x.D[0]).toPrecision(6)} ${x.D[1]}, P ${+(t.P * x.B[0]).toPrecision(6)} ${x.B[1]}, V ${+(t.V * x.B[0]).toPrecision(6)} ${x.B[1]}`,
+      label: `STATION X = ${+(t.x * x.len[0]).toPrecision(6)} ${x.len[1]} FROM ROOT, ${r.stations.length} ELEMENTS AROUND THE CIRCUMFERENCE`, units: x.name,
+      notes: f06Notes(x).concat([`Ply 1 is the outer surface; laminate x = tube axis, y = hoop; theta measured from the top (tension side for a downward tip load)`,
+        `Mid-surface radius ${+(r.radius * x.len[0]).toPrecision(7)} ${x.len[1]}; bending moment at station ${+(r.moment * x.D[0]).toPrecision(7)} ${x.D[1]}`,
+        `EA ${+(r.EA * x.B[0]).toPrecision(6)} ${x.B[1]}; EI ${+(r.EI * x.D[0] * x.len[0]).toPrecision(6)} and GJ ${+(r.GJ * x.D[0] * x.len[0]).toPrecision(6)} ${x.B[1]}*${x.len[1]}^2`,
+        `Tip deflection ${+(r.tipDeflection * x.len[0]).toPrecision(5)} ${x.len[1]} (bending ${+(r.tipDeflectionBending * x.len[0]).toPrecision(5)}); tip twist ${+r.tipTwistDeg.toPrecision(5)} deg`,
+        `Critical element ${1001 + r.criticalIndex} (theta ${+c.theta.toFixed(3)} deg): strength ratio ${+c.R.toPrecision(6)}, margin ${isFinite(c.R) ? (c.R - 1).toFixed(4) : "inf"}, ${LL.modeLabel(c.mode, false)}`,
+        "Running loads from thin-wall beam theory; shell buckling not included"]),
+      subcase: { id: 1, elements } });
+    download(`crago_cls_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+    toast("Tube .f06 written");
+  }
   function downloadBytes(name, bytes, type) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -1596,7 +1727,7 @@
     $("#export-btn").addEventListener("click", e => { e.stopPropagation(); const o = !menu.classList.contains("open"); menu.classList.toggle("open", o); $("#export-btn").setAttribute("aria-expanded", String(o)); });
     document.addEventListener("click", () => menu.classList.remove("open"));
     $$("[data-export]").forEach(b => b.addEventListener("click", () => { menu.classList.remove("open"); if (!res) return;
-      ({ xlsx: exportWorkbook, matlab: exportMatlab, json: exportJSON, csv: exportCSV, print: printAll })[b.dataset.export](); }));
+      ({ xlsx: exportWorkbook, matlab: exportMatlab, f06: exportF06, json: exportJSON, csv: exportCSV, print: printAll })[b.dataset.export](); }));
     window.addEventListener("keydown", e => { if (e.key === "Escape") menu.classList.remove("open"); });
   }
 

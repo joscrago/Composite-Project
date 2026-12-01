@@ -33,11 +33,15 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Homework problems in the Example menu; homework regression tests
 
 ## Design project: AS4/3501-6 cantilever tube (due 2026-12-10)
-- [ ] Tube module: running loads N and M around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; check every station with the laminate tools
+- [x] Tube module: running loads around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; first-ply failure at every station; EA, EI, GJ, tip deflection and twist; thinnest wall (v0.5)
+- [x] NASTRAN/PATRAN-style .f06 output for a laminate and for every tube station (v0.5)
+- [ ] Hand-calculation document for the design project (Claude doc)
+- [ ] Settle the design criterion with residual stress (90° plies crack under the 350 °F cure residual alone with max strain)
 - [ ] Shell buckling (torsion, axial, bending) with the knockdown factors used in class
 - [ ] Region sizing and ply drops along the length; minimum gauge and drop rules from class
 - [ ] Multi-region laminate table (HW7 style): guide laminate, ply drops between regions, family targets with tolerances, border checks
 - [ ] Mass and margin summary for the write-up
+- [ ] .f06 from the Python CLI (the browser app writes it now)
 - [ ] Confirm the cloth ply thickness (0.0077 in assumed) and densities with the course data
 
 ## Phase 1 (weeks 1–2): Match the course and your own data

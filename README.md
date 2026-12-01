@@ -14,6 +14,8 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),
 * an HTML report with plots, plus JSON output
 * the **shorthand** of any expanded ply list and its **laminate family** (0/±45/90 percentages)
 * **tools** for the rest of the coursework: micromechanics (rule of mixtures, inverse rule of mixtures, Halpin–Tsai, with a fiber-volume sensitivity), [Q̄] at any angle with orientation errors, the stacking order that maximizes or minimizes a bending stiffness, and the lightest layup that carries a load
+* a **thin-walled tube check** for the design project: running loads from torque, axial load and a tip load around the circumference of a cantilevered tube, first-ply failure at every station, the critical point, section stiffness, tip deflection and twist, and the thinnest wall that carries the loads
+* a **NASTRAN/PATRAN-style `.f06`** for a laminate or for every station of the tube: bulk data echo (MAT8, PCOMP), the equivalent PSHELL/MAT2, element forces, layered-composite stresses and strains, failure indices and strength ratios
 * a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
 * a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
 * a **browser app** (`ui/crago-cls.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, seven result tabs and a Tools tab
@@ -33,13 +35,15 @@ Open `ui/crago-cls.html` in any browser; nothing to install. The same file is bu
 | Envelope | FPF, ultimate, and no-residual-stress envelopes in Nx–Ny, Nx–Nxy or Ny–Nxy |
 | Interlaminar | τxz/τyz through the thickness from Qx/Qy, and the free-edge σz sign at each interface (Pagano–Pipes) |
 | Design checks | Symmetry, balance, 10% rule, ply blocking, outer ±45, 0/90 jumps, D16/D26, and bolted-joint 40/50/10 guidance |
-| Tools | Micromechanics with a Vf ± spread table (and "make a material" from the estimate); [Q] and [Q̄] at any list of angles with ply CTE and orientation-error tables; stacking-order search for D11…D66 or \|D16\| + \|D26\|; lightest-layup search for the sidebar loads, criterion and temperatures |
+| Tools | Thin-walled tube under T, P and V (design project defaults), with a tube `.f06` and a thinnest-wall search; micromechanics with a Vf ± spread table (and "make a material" from the estimate); [Q] and [Q̄] at any list of angles with ply CTE and orientation-error tables; stacking-order search for D11…D66 or \|D16\| + \|D26\|; lightest-layup search for the sidebar loads, criterion and temperatures |
 
 The Example menu has the course homework problems ready to open: the `[0/±45/±22.5/90]s` laminate under Nx and Mx, the −65 °F and 250 °F cases with 350 °F cure residual stress, and `[45,-45,0,90]os` under combined load.
 
+**NASTRAN-style output.** Export → *NASTRAN-style output (.f06)* writes the current laminate as one QUAD4 "element", and *Download tube .f06* in the Tools tab writes one element per station around the tube (element 1001 is θ = 0°, the top). The file follows MSC Nastran's layout: page headers with carriage control, a sorted bulk data echo of MAT8 and PCOMP cards in small-field format, the equivalent PSHELL with membrane (A/t), bending (12D/t³) and coupling (B/t²) MAT2 entries, element forces, stresses and strains in layered composite elements at each ply mid-plane, failure indices (FP), strength ratios with margins, and the progressive ply-failure sequence. It is a classical-laminate-theory result in Nastran's format, not a finite-element solution; ply 1 sits at Z0 = −t/2 as in a PCOMP.
+
 **Results workbook.** Export → *Results workbook (Excel)* writes nine sheets: Summary, Plies (t and z), Materials, Q and Qbar, ABD (with named ranges `A_matrix`, `B_matrix`, `D_matrix`, `ABD`, `abd`), Constants, Response (top/mid/bottom of every ply, applied and residual), Failure, and Progressive ([A], [B], [D] after each event). Every number is full double precision in one consistent unit set (SI: N, mm, MPa, °C; US: lbf, in, psi, °F), so `A = ΣQ̄·t` and `{ε⁰; κ} = [abd]{N; M}` hold without unit conversion. *MATLAB / Octave script* writes the same values into a struct named `cls`.
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 6,095 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, and the notation, micromechanics, stacking-order and lightest-layup tools. Rebuild after editing `ui/src/` with `python ui/build.py`.
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 6,449 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, and the tube. Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
@@ -59,7 +63,13 @@ crago-cls micro --Ef 40 --Gf 8 --nuf 0.35 --Em 0.5 --Gm 0.2 --num 0.3 --Vf 0.55 
 crago-cls qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
 crago-cls order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66 --units US      # -> [±45/±22.5/0/90]s
 crago-cls lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10   # -> [0/±45/90]os
+
+# design project tube: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb at the tip
+crago-cls tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
+crago-cls tube -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain --lightest --rule10
 ```
+
+**Tube model.** Mid-surface radius R = OD/2 − h/2; bending moment M(x) = V(L − x); Nx(θ) = P/2πR + M cos θ/πR²; Nxy(θ) = T/2πR² + V sin θ/πR; Ny = 0. θ is measured from the top (the tension side for a downward tip load), laminate x is the tube axis and ply 1 is the outer surface. EA = Ex·h·2πR, EI = Ex·h·πR³, GJ = Gxy·h·2πR³, tip deflection V L³/3EI + V L/(Gxy·h·πR), tip twist T L/GJ. Shell buckling, fixture effects and non-circular sections are not included yet.
 
 **Lightest-layup search.** Every symmetric layup (optionally balanced, optionally with a 0° or 90° mid-plane ply, optionally meeting the 10% rule) is enumerated in order of ply count until one reaches the required first-ply failure factor. With no moments the stacking order cannot change R, so only ply counts per angle are searched; with no shear or twist load, mirror-image layups are evaluated once. The browser screens candidates with an exact closed-form first-failure solver (each failure index is a polynomial of degree ≤ 2 in the load factor between sign changes) and confirms the winners with the standard solver, so the R shown matches the analysis tabs.
 
@@ -96,6 +106,7 @@ Progressive failure:
 | 13 | Interlaminar shear | τxz, τyz through the thickness from transverse shear resultants Qx, Qy, by integrating equilibrium (course notes; isotropic check 1.5 Q/t) | `clt.py` |
 | 14 | Free-edge indicator | Sign and relative size of interlaminar σz at each interface from the moment of the CLT σy (or σx) above it (Pagano–Pipes) | `clt.py` |
 | 15 | Envelopes | FPF and ultimate envelopes in N<sub>x</sub>–N<sub>y</sub>, with and without residual stress | `analysis.py` |
+| 15b | Thin-walled tube | Running loads around a cantilevered circular tube from T, P and a tip load; first-ply failure at every station; section stiffness, tip deflection and twist | `tube.py` |
 | 16 | Design searches | Best stacking order for one D term (exhaustive over distinct orders, kept symmetric); lightest symmetric layup that carries a load case (exhaustive by ply count, 10% rule and balance optional) | `design.py` |
 | 17 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON; in the app, an Excel workbook and a MATLAB script | `report.py`, `ui/src/xlsx.js` |
 
@@ -161,7 +172,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 143 checks, including:
+`pytest` runs 147 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -174,7 +185,8 @@ These are typical published values for teaching and preliminary design. They are
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
 * Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
-* The browser engine matches Python to within 1e-7 or better in all 6,095 cross-validation checks. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
+* Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
+* The browser engine matches Python to within 1e-7 or better in all 6,449 cross-validation checks (tube stations and the tube's thinnest-wall search included). Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.
@@ -186,10 +198,10 @@ The model uses plane stress per ply and perfect bonding. Interlaminar shear come
 ## Project layout
 
 ```
-layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  report.py  cli.py
+layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py
-ui/         crago-cls.html (built app)  build.py  src/{engine.js, xlsx.js, app.js, styles.css, index.html}
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py
+ui/         crago-cls.html (built app)  build.py  src/{engine.js, xlsx.js, f06.js, app.js, styles.css, index.html}
             fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```

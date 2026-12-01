@@ -91,5 +91,24 @@ for (const L of REF.lightest) {
   r.passing.forEach((c, i) => close(c.R, L.R[i], 1e-7, 0, `${tag} R${i}`));
   for (const [n, R] of Object.entries(L.best_by_count)) close(r.bestByCount[n] ? r.bestByCount[n].R : NaN, R, 1e-6, 0, `${tag} best@${n}`);
 }
+// ---- tube
+for (const T of REF.tube) {
+  const tagged = {}; if (T.materials) for (const [k, v] of Object.entries(T.materials)) tagged[k] = LL.LIBRARY[v];
+  const m = LL.LIBRARY[T.material], lam = LL.fromNotation(T.layup, m, m.t_ply, tagged);
+  const geom = { OD: T.geom[0], L: T.geom[1] }, loads = { T: T.loads[0], P: T.loads[1], V: T.loads[2] };
+  const r = LL.checkTube(lam, geom, loads, { criterion: T.criterion }, T.x, 36, T.dT, 0), tag = `tube ${T.layup} ${T.criterion}`;
+  for (const k of ["radius", "EA", "EI", "GJ"]) close(r[k], T[k], 1e-12, 0, `${tag} ${k}`);
+  close(r.tipDeflection, T.tip, 1e-12, 0, `${tag} tip`); close(r.tipTwistDeg, T.twist, 1e-12, 0, `${tag} twist`);
+  const nmax = Math.max(...T.Nx.map(Math.abs), ...T.Nxy.map(Math.abs));
+  r.stations.forEach((s, i) => { close(s.Nx, T.Nx[i], 1e-12, nmax, `${tag} Nx${i}`); close(s.Nxy, T.Nxy[i], 1e-12, nmax, `${tag} Nxy${i}`); close(s.R, T.R[i], 1e-6, 0, `${tag} R${i}`); });
+  same(r.critical.theta, T.crit_theta, `${tag} critical theta`); close(r.critical.R, T.crit_R, 1e-7, 0, `${tag} critical R`); same(r.critical.mode, T.crit_mode, `${tag} critical mode`);
+}
+{
+  const IN = 25.4, LB = 4.4482216152605, m = LL.LIBRARY["AS4/3501-6 tape (AE project)"];
+  const g0 = { OD: 8 * IN, L: 36 * IN }, l0 = { T: 275000 * LB * IN, P: 65000 * LB, V: 8000 * LB };
+  const r = LL.lightestLayup(m, h => LL.tubeStationLoads(g0, l0, h, 0, 12), { criterion: "max_strain" }, { maxPlies: 40 });
+  same(r.nPlies, REF.tube_lightest.n_plies, "tube lightest plies"); same(r.passing.map(c => c.notation), REF.tube_lightest.notation, "tube lightest layups");
+  r.passing.forEach((c, i) => close(c.R, REF.tube_lightest.R[i], 1e-7, 0, `tube lightest R${i}`));
+}
 console.log(`${checks} checks, ${fails} failures across ${ref.length} cases`);
 process.exit(fails ? 1 : 0);

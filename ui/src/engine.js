@@ -539,6 +539,7 @@
   function fastFirstPlyFailure(lam, load, crit, f12 = -0.5, ha = 0) {
     const r0 = solve(lam, [0, 0, 0], [0, 0, 0], load.dT || 0, load.dC || 0), r1 = solve(lam, load.N, load.M, 0, 0);
     let R = Infinity;
+    const seen = new Map();          // plies with identical material and stresses (e.g. every ply of one angle under membrane load) are solved once
     lam.plies.forEach((p, k) => {
       const m = p.mat;
       // stresses vary linearly through a ply and every criterion here is largest at a ply surface,
@@ -548,7 +549,11 @@
         const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
         const cap = ratio > 0 ? 1e4 / ratio : Infinity;
         if (!isFinite(cap)) { if (failureIndex(crit, r0.plies[k].stress_12[j], r0.plies[k].strain_12[j], m, EMPTY, f12, ha) >= 1) R = 0; continue; }
-        R = Math.min(R, fastStrengthRatio(crit, r0.plies[k].stress_12[j], s1, r0.plies[k].strain_12[j], r1.plies[k].strain_12[j], m, f12, ha, cap));
+        const key = [r0.plies[k].stress_12[j], s1, r0.plies[k].strain_12[j], r1.plies[k].strain_12[j]].map(v => v.map(x => x.toPrecision(13)).join(",")).join(";");
+        let mk = seen.get(m); if (!mk) { mk = new Map(); seen.set(m, mk); }
+        if (mk.has(key)) continue;
+        const Rk = fastStrengthRatio(crit, r0.plies[k].stress_12[j], s1, r0.plies[k].strain_12[j], r1.plies[k].strain_12[j], m, f12, ha, cap);
+        mk.set(key, Rk); R = Math.min(R, Rk);
       }
     });
     return R;
@@ -904,21 +909,30 @@
     const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
     const o = Object.assign({ angles: [0, 45, 90], balanced: true, allowOdd: true, maxPlies: 16, requiredR: 1, minFamily: 0, tPly: null, top: 5, maxEvals: 60000 }, opts);
     const t = o.tPly != null ? o.tPly : mat.t_ply;
-    if (!load.N.concat(load.M).some(x => x !== 0)) throw new Error("The lightest-layup search needs a mechanical load");
+    // load: one load case, an array of them (R = smallest over all), or a function of thickness h returning an array
+    const loadsAt = typeof load === "function" ? load : (Array.isArray(load) ? () => load : () => [load]);
+    const probe = loadsAt(2 * t);
+    const mech = c => c.N.concat(c.M).some(x => x !== 0);
+    if (!probe.some(mech)) throw new Error("The lightest-layup search needs a mechanical load");
     // With no moments, a symmetric laminate's ply stresses depend only on [A]: the stacking order
     // cannot change R, so only ply counts per angle are searched (exact, and far fewer candidates).
-    const inPlane = load.M.every(x => x === 0);
+    const inPlane = probe.every(c => c.M.every(x => x === 0));
     // With no shear or twist load (Nxy = Mxy = 0) a laminate and its mirror image (+θ <-> -θ) have the same R,
     // so sequences whose first ±θ pair starts with -θ are skipped.
-    const mirrorFree = load.N[2] === 0 && load.M[2] === 0;
+    const mirrorFree = probe.every(c => c.N[2] === 0 && c.M[2] === 0);
     const units = inPlane ? layupUnits(o.angles, o.balanced).filter(u => !(u.length === 2 && u[0] < 0)) : layupUnits(o.angles, o.balanced);
     const angSet = new Set(o.angles.map(Number));
     const mids = o.allowOdd ? [0, 90].filter(a => angSet.has(a)) : [];
     const fams = [["p0", 0], ["p45", 45], ["p90", 90]].filter(([, a]) => o.angles.some(x => Math.abs(+x) === a)).map(([k]) => k);
     const cache = {}, ply = a => (cache[a] || (cache[a] = makePly(a, mat, t)));
     const sizes = units.map(u => u.length);
+    let cases = probe;
+    const worstCase = (lamC, cs) => { let best = [Infinity, 0];
+      cs.forEach((c, i) => { if (!mech(c)) return; const R = fastFirstPlyFailure(lamC, c, st.criterion, st.f12, st.hashin_alpha); if (R < best[0]) best = [R, i]; });
+      return best; };
     const confirm = full => {       // same solver as the analysis tabs, so reported R and mode match them
-      const f = firstPlyFailure(laminate(full.map(ply)), load, st.criterion, st.f12, st.hashin_alpha);
+      const lamC = laminate(full.map(ply)), cs = loadsAt(full.length * t), w = cs.length > 1 ? worstCase(lamC, cs)[1] : 0;
+      const f = firstPlyFailure(lamC, cs[w], st.criterion, st.f12, st.hashin_alpha);
       return { plies: full, notation: compactNotation(full), R: f.R, mode: f.critical.length ? f.critical[0].mode : "",
                critical: [...new Set(f.critical.map(p => p.ply))].sort((x, y) => x - y), family: laminateFamily(full) };
     };
@@ -934,6 +948,7 @@
       if (!options.length) continue;
       const passing = [];
       const halves = inPlane ? (function* () { for (const c of compositions(sizes, half)) yield repOrder(c, units); })() : unitSequences(units, half);
+      cases = loadsAt(n * t);
       for (const seq of halves) {
         if (mirrorFree && !inPlane && firstPairNegative(seq)) continue;
         for (const mid of options) {
@@ -941,7 +956,8 @@
           if (o.minFamily) { const f = laminateFamily(full); if (fams.some(k => f[k] < o.minFamily - 1e-9)) continue; }
           if (++evaluated > o.maxEvals) { evaluated--; return finish(null, [], { incomplete: true, searchedTo: n - 1 }); }
           if (evaluated % 200 === 0) yield { evaluated, n };
-          const R = fastFirstPlyFailure(laminate(full.map(ply)), load, st.criterion, st.f12, st.hashin_alpha);
+          const lamC = laminate(full.map(ply));
+          const R = cases.length > 1 ? worstCase(lamC, cases)[0] : fastFirstPlyFailure(lamC, cases[0], st.criterion, st.f12, st.hashin_alpha);
           if (!fastBest[n] || R > fastBest[n].R) fastBest[n] = { R, plies: full };
           if (R >= o.requiredR * (1 - 1e-6)) passing.push({ R, plies: full });
         }
@@ -958,7 +974,42 @@
 
 
 
-  const LL = { lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+
+  // ------------------------------------------------------------------ thin-walled tube (cantilever)
+  // R = OD/2 - h/2; M(x) = V (L - x); Nx(θ) = P/2πR + M cosθ/πR²; Nxy(θ) = T/2πR² + V sinθ/πR (θ from the top)
+  function tubeRadius(OD, h) { const R = OD / 2 - h / 2; if (!(R > 0)) throw new Error("The wall is thicker than the tube radius"); return R; }
+  function tubeRunningLoads(geom, loads, h, x = 0, n = 72) {
+    if (!(x >= 0 && x <= geom.L)) throw new Error("Station x must lie between the root (0) and the tip (L)");
+    const R = tubeRadius(geom.OD, h), M = loads.V * (geom.L - x), out = [];
+    for (let k = 0; k < n; k++) { const th = k * 360 / n, t = th * Math.PI / 180;
+      out.push({ theta: th, Nx: loads.P / (2 * Math.PI * R) + M * Math.cos(t) / (Math.PI * R * R), Nxy: loads.T / (2 * Math.PI * R * R) + loads.V * Math.sin(t) / (Math.PI * R) }); }
+    return out;
+  }
+  function tubeStationLoads(geom, loads, h, x = 0, n = 72, dT = 0, dC = 0) {
+    return tubeRunningLoads(geom, loads, h, x, n).map(s => ({ N: [s.Nx, 0, s.Nxy], M: [0, 0, 0], dT, dC }));
+  }
+  function checkTube(lam, geom, loads, settings, x = 0, n = 72, dT = 0, dC = 0) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {}), h = lam.h, R = tubeRadius(geom.OD, h), c = engineeringConstants(lam);
+    const res = { radius: R, h, x, moment: loads.V * (geom.L - x), stations: [] };
+    res.EA = c.Ex * h * 2 * Math.PI * R; res.EI = c.Ex * h * Math.PI * R ** 3; res.GJ = c.Gxy * h * 2 * Math.PI * R ** 3; res.GAs = c.Gxy * h * Math.PI * R;
+    res.tipDeflectionBending = loads.V * geom.L ** 3 / (3 * res.EI);
+    res.tipDeflection = res.tipDeflectionBending + loads.V * geom.L / res.GAs;
+    res.tipTwistDeg = loads.T * geom.L / res.GJ * 180 / Math.PI;
+    res.stretch = loads.P * geom.L / res.EA;
+    for (const s of tubeRunningLoads(geom, loads, h, x, n)) {
+      if (s.Nx === 0 && s.Nxy === 0) { res.stations.push(Object.assign({ R: Infinity, mode: "", plies: [] }, s)); continue; }
+      const Rf = fastFirstPlyFailure(lam, { N: [s.Nx, 0, s.Nxy], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha);
+      res.stations.push(Object.assign({ R: Rf, mode: "", plies: [] }, s));
+    }
+    // the critical station is confirmed with the standard solver (same R and mode as the analysis tabs)
+    let ci = 0; res.stations.forEach((s, i) => { if (s.R < res.stations[ci].R) ci = i; });
+    const cs = res.stations[ci], f = firstPlyFailure(lam, { N: [cs.Nx, 0, cs.Nxy], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha);
+    cs.R = f.R; cs.mode = f.critical.length ? f.critical[0].mode : ""; cs.plies = [...new Set(f.critical.map(p => p.ply))].sort((a, b) => a - b);
+    res.critical = cs; res.criticalIndex = ci;
+    return res;
+  }
+
+  const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
     arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,
