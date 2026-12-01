@@ -272,6 +272,22 @@ Every number was checked against Crago's CLA: R = 1.022 at the top of the root w
 - **Settings buttons.** The settings segmented buttons stretched across the dialog.
 - **Print.** Printing kept the dark theme's colors, because the theme selector out-ranked the print rule.
 
+**Follow-up (verbatim):**
+> from what ive seen this is great, however theres a few visibility issues, mainly with the load factor slider that need to be addressed
+
+**Slider fixes:** close-up screenshots in all three themes showed what was wrong:
+- At the default load, the 2 px handle sat exactly on the dashed "applied" mark in the same color, so it was invisible.
+- The handle had no value readout, and it hid the "1" on the scale.
+- The event triangles were faint grey with 9.5 px numbers.
+
+The rebuilt slider has:
+- a solid cursor with a pointer and a flag showing its value (for example "R 2.60")
+- a filled bar showing how much load has been applied
+- a neutral grey "applied" mark that can't be confused with the cursor
+- larger event deltas that fill in once the load passes them (red for a cascade)
+- bolder scale numbers
+- a grab area covering the whole scale
+
 ---
 
 ## Session template

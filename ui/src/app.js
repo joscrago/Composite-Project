@@ -760,7 +760,7 @@
     sc.value = Math.round(1000 * scrubR / scrubMax);
     sc.setAttribute("aria-valuetext", `R ${fmt(scrubR, 3)}`);
     $("#play").disabled = !pr;
-    const marker = $("#scrub-now"); if (marker) marker.textContent = "";
+    updateScrubCursor();
   }
   function renderTitleBlock() {
     const u = U(), mats = [...usedMaterials()].map(([t, m]) => (multiMat() ? t + " " : "") + (m.key || m.name)).join("; ");
@@ -774,31 +774,44 @@
       cell("Load factor", `R = ${fmtR(scrubR)}`, "last") + cell("Units", state.units === "US" ? "US (lbf, in)" : "SI (N, mm)", "last") +
       cell("Date", today, "last") + cell("Version", VERSION.replace("Crago's CLA ", ""), "last");
   }
-  // the load-factor slider drawn as a drafting scale: ticks, event deltas, applied and ultimate marks
+  // the load-factor slider drawn as a drafting scale: ticks, event deltas (filled once passed), applied and
+  // ultimate marks, a filled bar up to the current load and a cursor with its value
+  const scalePos = f => `calc(5.5px + ${f.toFixed(5)} * (100% - 11px))`;
+  const rulerDelta = lab => { const w = String(lab).length > 2 ? 44 : 24; return `<svg width="${w}" height="21" viewBox="0 0 ${w} 21" aria-hidden="true"><path d="M${w / 2} 1.2 L${w - 1.2} 19.6 H1.2 Z"/><text x="${w / 2}" y="17" text-anchor="middle">${lab}</text></svg>`; };
   function renderScrubTicks() {
-    const box = $("#scrub-ticks"), pr = res.progressive;
-    const pos = R => `calc(5.5px + ${(R / scrubMax).toFixed(5)} * (100% - 11px))`;
+    const box = $("#scrub-ticks"), pr = res.progressive, pos = R => scalePos(R / scrubMax);
     const tk = ticks(0, scrubMax, 6), minor = tk.step / 2;
-    let h = `<span class="ru-base"></span>`;
+    let h = `<span class="ru-base"></span><span class="ru-fill" id="ru-fill"></span>`;
     for (let v = 0; v <= scrubMax + 1e-9; v += minor) { const major = Math.abs(v / tk.step - Math.round(v / tk.step)) < 1e-6;
       h += `<span class="ru-tick${major ? " major" : ""}" style="left:${pos(v)}"></span>`;
       if (major) h += `<span class="ru-num" style="left:${pos(v)}">${axisFmt(v, tk.step)}</span>`; }
     if (pr) {
       const groups = [];
       pr.events.forEach(e => { const g = groups[groups.length - 1];
-        if (g && (e.R - g.R0) / scrubMax < 0.035) { g.last = e; g.casc = g.casc || e.trigger === "cascade"; g.tip.push(`${e.step}: ${e.detail} at R = ${fmt(e.R, 4)}`); }
+        if (g && (e.R - g.R0) / scrubMax < 0.04) { g.last = e; g.casc = g.casc || e.trigger === "cascade"; g.tip.push(`${e.step}: ${e.detail} at R = ${fmt(e.R, 4)}`); }
         else groups.push({ R0: e.R, first: e, last: e, casc: e.trigger === "cascade", tip: [`${e.step}: ${e.detail} at R = ${fmt(e.R, 4)}`] }); });
       groups.forEach(g => {
         const lab = g.first === g.last ? String(g.first.step) : `${g.first.step}–${g.last.step}`;
-        h += `<span class="ru-ev${g.casc ? " cascade" : ""}" style="left:${pos(g.R0)}" title="Event ${esc(g.tip.join("; event "))}">${deltaSVG(lab)}</span>`;
+        h += `<span class="ru-ev${g.casc ? " cascade" : ""}" data-r="${g.R0}" style="left:${pos(g.R0)}" title="Event ${esc(g.tip.join("; event "))}">${rulerDelta(lab)}</span>`;
       });
     }
-    if (1 <= scrubMax) h += `<span class="ru-mark applied" style="left:${pos(1)}"></span><span class="ru-lab applied" style="left:${pos(1)}">applied</span>`;
+    if (1 <= scrubMax) h += `<span class="ru-mark" style="left:${pos(1)}"></span><span class="ru-lab" style="left:${pos(1)}">applied</span>`;
     if (pr && isFinite(pr.ultimate) && pr.ultimate <= scrubMax) {
       const close = Math.abs(pr.ultimate - 1) / scrubMax < 0.14;
       h += `<span class="ru-mark ult" style="left:${pos(pr.ultimate)}"></span><span class="ru-lab ult" style="left:${pos(pr.ultimate)}${close ? ";transform:translateX(0)" : ""}">ultimate</span>`;
     }
+    h += `<span class="ru-cursor" id="ru-cursor"></span><span class="ru-flag" id="ru-flag"></span>`;
     box.innerHTML = h;
+    updateScrubCursor();
+  }
+  function updateScrubCursor() {
+    const cur = $("#ru-cursor"); if (!cur) return;
+    const f = Math.max(0, Math.min(1, scrubR / scrubMax)), flag = $("#ru-flag");
+    cur.style.left = scalePos(f); flag.style.left = scalePos(f);
+    $("#ru-fill").style.width = `calc(${f.toFixed(5)} * (100% - 11px))`;
+    flag.textContent = `R ${fmtR(scrubR)}`;
+    flag.style.transform = f < 0.07 ? "translateX(-6px)" : f > 0.93 ? "translateX(calc(-100% + 6px))" : "translateX(-50%)";
+    $$("#scrub-ticks .ru-ev").forEach(el => el.classList.toggle("passed", +el.dataset.r <= scrubR * (1 + 1e-9) + 1e-15));
   }
 
   // ------------------------------------------------------------------ key figures
