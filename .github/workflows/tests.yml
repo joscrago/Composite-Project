@@ -32,4 +32,4 @@ jobs:
       - name: Built app is up to date with ui/src
         run: |
           python ui/build.py
-          git diff --exit-code -- ui/layuplab.html docs/index.html
+          git diff --exit-code -- ui/crago-cls.html docs/index.html

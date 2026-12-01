@@ -6,7 +6,8 @@ known resin) but have no lamina-level test data.
 Models
 ------
 E1, nu12 ......... rule of mixtures
-E2, G12 .......... Halpin-Tsai (xi = 2 for E2, xi = 1 for G12, circular fibers)
+E2, G12 .......... Halpin-Tsai (xi = 2 for E2, xi = 1 for G12, circular fibers);
+                   property_estimates() also gives the inverse rule of mixtures for comparison
 alpha1, alpha2 ... Schapery (1968)
 density .......... rule of mixtures
 
@@ -78,6 +79,45 @@ def lamina_from_constituents(
         alpha1=alpha1, alpha2=alpha2, t_ply=t_ply, density=rho, Vf=Vf,
         source="Micromechanics: ROM (E1, nu12), Halpin-Tsai (E2, G12), Schapery (CTE)",
     )
+
+
+# --------------------------------------------------------------------------- estimates table
+def property_estimates(E1f: float, G12f: float, nu12f: float, Em: float, num: float, Vf: float,
+                       E2f: float | None = None, Gm: float | None = None) -> dict:
+    """Lamina stiffness estimates from fiber and matrix properties, by several models.
+
+    Any consistent stiffness unit (Msi, GPa, MPa). E2f defaults to E1f (isotropic fiber)
+    and Gm to Em / (2(1 + num)).
+
+    Returns a dict:
+      E1_rom      rule of mixtures (Voigt, iso-strain):   Ef·Vf + Em·Vm
+      nu12_rom    rule of mixtures:                        νf·Vf + νm·Vm
+      E2_irom     inverse rule of mixtures (Reuss, iso-stress): 1 / (Vf/E2f + Vm/Em)
+      E2_ht       Halpin–Tsai, ξ = 2 (circular fibers, square array)
+      G12_irom    inverse rule of mixtures:                1 / (Vf/G12f + Vm/Gm)
+      G12_ht      Halpin–Tsai, ξ = 1
+    """
+    if not 0.0 <= Vf <= 1.0:
+        raise ValueError("Vf must be between 0 and 1")
+    E2f = E1f if E2f is None else E2f
+    Gm = Em / (2.0 * (1.0 + num)) if Gm is None else Gm
+    Vm = 1.0 - Vf
+    return {
+        "Vf": Vf,
+        "E1_rom": E1f * Vf + Em * Vm,
+        "nu12_rom": nu12f * Vf + num * Vm,
+        "E2_irom": 1.0 / (Vf / E2f + Vm / Em),
+        "E2_ht": _halpin_tsai(E2f, Em, Vf, xi=2.0),
+        "G12_irom": 1.0 / (Vf / G12f + Vm / Gm),
+        "G12_ht": _halpin_tsai(G12f, Gm, Vf, xi=1.0),
+        "Gm": Gm,
+    }
+
+
+def sensitivity(base: dict, low: dict, high: dict) -> dict:
+    """Percent change of each estimate at the low and high Vf relative to the nominal Vf."""
+    keys = [k for k in base if k not in ("Vf", "Gm")]
+    return {k: (100.0 * (low[k] / base[k] - 1.0), 100.0 * (high[k] / base[k] - 1.0)) for k in keys}
 
 
 # A few typical constituents (manufacturer-typical values)

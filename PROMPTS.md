@@ -1,6 +1,6 @@
 # AI development log
 
-This log documents how LayupLab is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
+This log documents how Crago's CLS (working name LayupLab) is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
 
 ---
 
@@ -94,6 +94,40 @@ This log documents how LayupLab is built with an AI coding assistant (Claude): w
 4. **Import replaced the active material.** Importing a file swapped out material A without asking. Now it only adds the file to My materials and shows a message.
 5. **Console report named the wrong material.** For a hybrid laminate, the CLI header showed only the first ply's material (the cloth). It now lists `A = …; B = …`, and the ply table has a material column.
 6. **Property tables were clipped.** Long rows in the Properties tab ran off the card. They now wrap, materials are listed in tag order, and strain allowables show as whole µε.
+
+---
+
+## Session 4 (2026-11-30): Homework coverage, results export and the Crago's CLS name (v0.4)
+
+**Prompts (verbatim):**
+> [six screenshots of homework problem sheets] here is some of the example problems we've been working on, Id like to be able to solve each of these problems, which so far it is doing wonderfully. Im hoping that there can be a downloadable output file showing the resulting ABD matrix as well as the other mathematical values that could be used in other applications. Also change the name to Crago's CLS for now, I'd like to attach my name to this
+
+> keep working on this until usage is up for the night
+
+**What made the prompt work:** real problem sheets instead of a feature list. The assistant could run each problem's exact inputs through the tool and find the gaps itself: notation it couldn't read (`2(45,0,-45)`, `os`), material conditions it didn't have (−65 °F and 250 °F), and question types with no tool yet (micromechanics, Q̄ with orientation errors, max-D66 ordering, lightest layup, shorthand and family). "Values that could be used in other applications" set the export requirement: full precision and one consistent unit set, not a pretty table.
+
+**What was missing (to improve next time):** what `os` means in the course (taken as odd symmetric, i.e. the last ply listed is the single mid-plane ply, and flagged for confirmation), and a legible region list for the multi-region laminate-table problem (HW7), which is left for the next session.
+
+**Delivered:**
+- Renamed to Crago's CLS (app, reports, CLI alias `crago-cls`, docs). Internal package and storage keys kept, so saved materials and old links still work.
+- Notation: leading multipliers, `os`, outer parentheses; shortest-code shorthand by dynamic programming (runs, ±θ pairs, repeated blocks); 0/±45/90 family.
+- AS4/3501-6 tape at −65 °F, RT and 250 °F dry from the sheet; course CTE α₁ = 0.4, α₂ = 15 µε/°F.
+- Tools (Python, CLI and a new browser tab): micromechanics with Vf sensitivity; [Q̄] at any angle with orientation-error tables and ply CTE; stacking-order search for any D term; lightest-layup search.
+- Results workbook (.xlsx, nine sheets, named ranges for A, B, D, ABD, abd) written by a dependency-free writer, and a MATLAB/Octave script.
+- The homework problems in the Example menu.
+
+**Verification performed:**
+- 143 Python tests (27 new homework regression tests, each against a hand calculation or closed form; the D66 optimum is checked against brute force over all 720 orders).
+- 6,095 JavaScript-vs-Python checks, now including notation, micromechanics, stacking-order and lightest-layup results.
+- The workbook, read back with openpyxl, reproduces the Python A and D exactly; [ABD]·[abd] = I to 4e-16; A = ΣQ̄·t to 2e-16 from the workbook's own columns.
+- Headless-browser run of every example and tab, including the Tools tab and both exports; zero console errors.
+
+**Issues caught during review:**
+1. **Lightest-layup search too slow in the browser.** The standard strength-ratio solver costs about 9 ms per laminate in JavaScript. The assistant noticed that every failure index is a polynomial of degree ≤ 2 in the load factor between sign changes of the stress and strain components, and wrote an exact closed-form screen.
+2. **The closed-form screen had two bugs, both caught by a 1,000–20,000-case random comparison against the standard solver.** First, σ and ε components changing sign at the same load factor produced a sliver interval about 1e-17 wide, and the quadratic fitted to it was round-off noise that reported a false early failure. Fixed by merging breakpoints closer than 1e-9 (relative). Second, the root check was tighter than the fit's extrapolation error, so it rejected true roots. Fixed by polishing each candidate by bisection on the true index. After the fixes, it agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random cases and is 20× faster.
+3. **In-plane loads made the search explode needlessly.** With no moments the stacking order cannot change R, so only ply counts are now searched. With no shear or twist load, mirror-image layups are evaluated once.
+4. **Unit constants inconsistent at 1e-7.** psi and lbf/in were rounded separately, so A = ΣQ̄·t failed at 1.3e-7 in the workbook. Every US factor is now derived from the exact lbf and inch definitions.
+5. **Python 3.10 compatibility.** A nested-quote f-string, valid only on 3.12+, was replaced before it reached CI.
 
 ---
 

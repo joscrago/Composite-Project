@@ -1,8 +1,10 @@
-# LayupLab
+# Crago's CLS
 
-**Composite laminate analysis in Python: Classical Laminate Theory, hygrothermal residual stress, five ply failure criteria, and progressive failure with cascade detection.**
+**Composite laminate analysis by Josh Crago: Classical Laminate Theory, hygrothermal residual stress, five ply failure criteria, and progressive failure with cascade detection, in Python and in a single-file browser app.**
 
-Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[±22.5/0_2]s`, `[0/±30/±60/90]s` …), one or more ply materials, loads and a temperature change. Tape and cloth can be mixed in one laminate by tagging plies: `[45@B/0_3/90]s`. It returns:
+The Python package is still imported as `layuplab` (the project's working name), and the command-line tool answers to both `crago-cls` and `layuplab`.
+
+Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),90_2]s`, `[-/+45, 90, +/-45, 0]os` …), one or more ply materials, loads and a temperature change. Tape and cloth can be mixed in one laminate by tagging plies: `[45@B/0_3/90]s`. It returns:
 
 * lamina and laminate properties: Q, Q̄, ABD, engineering and flexural constants, CTE, coupling flags
 * thermal residual stresses from cure cool-down
@@ -10,12 +12,15 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[±22.5/0_2]s
 * first-ply failure load and **failure mode** under max stress, max strain, Tsai–Hill, Tsai–Wu and Hashin
 * a **progressive failure sequence** up to collapse: every ply failure, whether it came from a load increase or a **cascade** (load redistribution at constant load), and the **secondary effects** of each event
 * an HTML report with plots, plus JSON output
-* a **material library** of 14 tapes and fabrics (the AE design-project AS4/3501-6 tape and cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
-* a **browser app** (`ui/layuplab.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, and seven result tabs
+* the **shorthand** of any expanded ply list and its **laminate family** (0/±45/90 percentages)
+* **tools** for the rest of the coursework: micromechanics (rule of mixtures, inverse rule of mixtures, Halpin–Tsai, with a fiber-volume sensitivity), [Q̄] at any angle with orientation errors, the stacking order that maximizes or minimizes a bending stiffness, and the lightest layup that carries a load
+* a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
+* a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
+* a **browser app** (`ui/crago-cls.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, seven result tabs and a Tools tab
 
 ### Browser app
 
-Open `ui/layuplab.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
+Open `ui/crago-cls.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
 
 **Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
@@ -28,8 +33,13 @@ Open `ui/layuplab.html` in any browser; nothing to install. The same file is bui
 | Envelope | FPF, ultimate, and no-residual-stress envelopes in Nx–Ny, Nx–Nxy or Ny–Nxy |
 | Interlaminar | τxz/τyz through the thickness from Qx/Qy, and the free-edge σz sign at each interface (Pagano–Pipes) |
 | Design checks | Symmetry, balance, 10% rule, ply blocking, outer ±45, 0/90 jumps, D16/D26, and bolted-joint 40/50/10 guidance |
+| Tools | Micromechanics with a Vf ± spread table (and "make a material" from the estimate); [Q] and [Q̄] at any list of angles with ply CTE and orientation-error tables; stacking-order search for D11…D66 or \|D16\| + \|D26\|; lightest-layup search for the sidebar loads, criterion and temperatures |
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package. It is cross-validated against Python by `ui/tests/validate_engine.js`: 5,846 checks over 13 cases (three of them mixed tape/cloth), every library material, and every progressive-failure event. Rebuild after editing `ui/src/` with `python ui/build.py`.
+The Example menu has the course homework problems ready to open: the `[0/±45/±22.5/90]s` laminate under Nx and Mx, the −65 °F and 250 °F cases with 350 °F cure residual stress, and `[45,-45,0,90]os` under combined load.
+
+**Results workbook.** Export → *Results workbook (Excel)* writes nine sheets: Summary, Plies (t and z), Materials, Q and Qbar, ABD (with named ranges `A_matrix`, `B_matrix`, `D_matrix`, `ABD`, `abd`), Constants, Response (top/mid/bottom of every ply, applied and residual), Failure, and Progressive ([A], [B], [D] after each event). Every number is full double precision in one consistent unit set (SI: N, mm, MPa, °C; US: lbf, in, psi, °F), so `A = ΣQ̄·t` and `{ε⁰; κ} = [abd]{N; M}` hold without unit conversion. *MATLAB / Octave script* writes the same values into a struct named `cls`.
+
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 6,095 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, and the notation, micromechanics, stacking-order and lightest-layup tools. Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
@@ -42,7 +52,16 @@ layuplab analyze "[45@B/0_3/45@B/90]s" -m "as4 tape" --mat B="as4 cloth" --units
 
 layuplab materials                                    # library + your own folders, grouped by type
 layuplab materials --show "as4 tape" --units US > materials/my_tape.json   # template to edit
+
+# homework tools (crago-cls is the same program)
+crago-cls parse "[45,-45,0,0,-45,45,90,45,-45,0,0,-45,45]"     # -> [±45/0_2/∓45/90]os, family 30.8/61.5/7.7 %
+crago-cls micro --Ef 40 --Gf 8 --nuf 0.35 --Em 0.5 --Gm 0.2 --num 0.3 --Vf 0.55 --spread 0.05
+crago-cls qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
+crago-cls order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66 --units US      # -> [±45/±22.5/0/90]s
+crago-cls lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10   # -> [0/±45/90]os
 ```
+
+**Lightest-layup search.** Every symmetric layup (optionally balanced, optionally with a 0° or 90° mid-plane ply, optionally meeting the 10% rule) is enumerated in order of ply count until one reaches the required first-ply failure factor. With no moments the stacking order cannot change R, so only ply counts per angle are searched; with no shear or twist load, mirror-image layups are evaluated once. The browser screens candidates with an exact closed-form first-failure solver (each failure index is a polynomial of degree ≤ 2 in the load factor between sign changes) and confirms the winners with the standard solver, so the R shown matches the analysis tabs.
 
 ```
 Progressive failure:
@@ -62,9 +81,9 @@ Progressive failure:
 
 | # | Tool | What is computed | Module |
 |---|------|------------------|--------|
-| 1 | Layup parser | Standard orientation code → ply list. Handles `±θ`/`∓θ`, `_n` or `₂` subscripts, `( )` groups, `s`, `ns`, mid-plane bar `90bar` / `9̄0`, `T`, and material tags `@B` on a ply, pair or group | `layup.py` |
+| 1 | Layup parser | Standard orientation code → ply list. Handles `±θ`/`∓θ` (or `+/-`, `-/+`), commas or slashes, `_n` or `₂` subscripts, `( )` groups and leading multipliers `2(45,0,-45)`, `s`, `ns`, odd symmetric `os` or mid-plane bar `90bar` / `9̄0`, `T`, and material tags `@B` on a ply, pair or group. The reverse direction gives the shortest standard code for any expanded list (dynamic programming over runs, ±θ pairs and repeated blocks) and the 0/±45/90 family | `layup.py` |
 | 2 | Lamina | Q, S, E₁…G₁₂, strain allowables, CTE α, moisture β; UD tape or woven fabric; library, JSON files and SI/US records | `materials.py` |
-| 3 | Micromechanics | Fiber + resin + Vf → lamina via rule of mixtures, Halpin–Tsai and Schapery CTE | `micromechanics.py` |
+| 3 | Micromechanics | Fiber + resin + Vf → lamina via rule of mixtures, Halpin–Tsai and Schapery CTE; side-by-side rule of mixtures / inverse rule / Halpin–Tsai estimates with Vf sensitivity | `micromechanics.py` |
 | 4 | Transformation | T<sub>σ</sub>, T<sub>ε</sub> (engineering shear), Q̄(θ), α<sub>xy</sub>(θ) | `clt.py` |
 | 5 | Laminate stiffness | A, B, D, inverse abd, in-plane E<sub>x</sub>, E<sub>y</sub>, G<sub>xy</sub>, ν<sub>xy</sub>, η coefficients, flexural constants, directional E(φ) | `clt.py` |
 | 6 | Classification | Symmetric, balanced, quasi-isotropic, cross-/angle-ply; B, A16/A26 and D16/D26 coupling warnings | `clt.py` |
@@ -77,7 +96,8 @@ Progressive failure:
 | 13 | Interlaminar shear | τxz, τyz through the thickness from transverse shear resultants Qx, Qy, by integrating equilibrium (course notes; isotropic check 1.5 Q/t) | `clt.py` |
 | 14 | Free-edge indicator | Sign and relative size of interlaminar σz at each interface from the moment of the CLT σy (or σx) above it (Pagano–Pipes) | `clt.py` |
 | 15 | Envelopes | FPF and ultimate envelopes in N<sub>x</sub>–N<sub>y</sub>, with and without residual stress | `analysis.py` |
-| 16 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON | `report.py` |
+| 16 | Design searches | Best stacking order for one D term (exhaustive over distinct orders, kept symmetric); lightest symmetric layup that carries a load case (exhaustive by ply count, 10% rule and balance optional) | `design.py` |
+| 17 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON; in the app, an Excel workbook and a MATLAB script | `report.py`, `ui/src/xlsx.js` |
 
 ## Conventions and units
 
@@ -107,11 +127,12 @@ Mixed materials in Python: `Laminate.from_notation("[45@B/0_3/90]s", "as4 tape",
 
 ## Material library
 
-The library lives in `layuplab/data/materials.json` and is shared by the Python package and the browser app.
+The library lives in `layuplab/data/materials.json` and is shared by the Python package and the browser app. The sheet's compressive modulus E₁c is recorded in each note but not used: CLT takes one E₁.
 
 | Group | Key | Form | Source |
 |---|---|---|---|
-| Course | `AS4/3501-6 tape (AE project)` | UD, 0.0052 in | AE design-project sheet (RT dry), including its strain allowables |
+| Course | `AS4/3501-6 tape (AE project)` | UD, 0.0052 in | AE homework / design-project sheet (RT dry), including its strain allowables; α₁ = 0.4, α₂ = 15 µε/°F from the homework |
+| Course | `AS4/3501-6 tape -65F dry (AE project)`, `AS4/3501-6 tape 250F dry (AE project)` | UD, 0.0052 in | The same sheet's −65 °F and 250 °F dry rows (aliases `as4 tape -65f`, `as4 tape 250f`) |
 | Course | `AS4/3501-6 cloth (AE project)` | fabric, 0.0077 in* | AE design-project sheet (RT dry) |
 | Carbon | `T300/5208`, `AS/3501` | UD | Tsai & Hahn (1980); Kaw Table 2.1 |
 | Carbon | `IM7/8552` | UD | Camanho et al. (2007) typical values |
@@ -140,7 +161,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 116 checks, including:
+`pytest` runs 143 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -152,7 +173,9 @@ These are typical published values for teaching and preliminary design. They are
 * Cascade detection, residual-stress-only failure, and the B coupling that appears when bending damage is unsymmetric.
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
-* The browser engine matches Python to within 1e-7 or better in all 5,846 cross-validation checks.
+* Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
+* The browser engine matches Python to within 1e-7 or better in all 6,095 cross-validation checks. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
+* The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.
 
@@ -163,20 +186,20 @@ The model uses plane stress per ply and perfect bonding. Interlaminar shear come
 ## Project layout
 
 ```
-layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  report.py  cli.py
+layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py
-ui/         layuplab.html (built app)  build.py  src/{engine.js, app.js, styles.css, index.html}
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py
+ui/         crago-cls.html (built app)  build.py  src/{engine.js, xlsx.js, app.js, styles.css, index.html}
             fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs on every push and pull request. It runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/layuplab.html`, `docs/index.html`) matches `ui/src/`.
+`.github/workflows/tests.yml` runs on every push and pull request. It runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cls.html`, `docs/index.html`) matches `ui/src/`.
 
 ## How this was built
 
-LayupLab is developed through structured AI pair-programming with Claude: specification → implementation → verification against closed-form and textbook results. `PROMPTS.md` logs the prompts, decisions and checks.
+Crago's CLS is developed by Josh Crago through structured AI pair-programming with Claude: specification → implementation → verification against closed-form and textbook results. `PROMPTS.md` logs the prompts, decisions and checks.
 
 MIT License.

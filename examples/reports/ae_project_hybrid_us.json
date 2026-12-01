@@ -25,7 +25,7 @@
     "n_plies": 12,
     "materials": [
       "AS4/3501-6 carbon/epoxy cloth (350 F cure)",
-      "AS4/3501-6 carbon/epoxy tape (350 F cure)"
+      "AS4/3501-6 carbon/epoxy tape, RT dry (350 F cure)"
     ],
     "max_adjacent_angle_jump": 45.0,
     "warnings": []
@@ -44,12 +44,12 @@
     "nuxyf": 0.6475006450473637
   },
   "thermal": {
-    "alpha_x": 8.962483189286231e-07,
-    "alpha_y": 5.218520791051538e-06,
-    "alpha_xy": 3.7998305925429314e-23,
-    "kappa_x": 2.8684207962105276e-23,
-    "kappa_y": -4.644099912257746e-22,
-    "kappa_xy": 2.1140593057048064e-38
+    "alpha_x": 1.5922038901167507e-06,
+    "alpha_y": 5.2920124007521555e-06,
+    "alpha_xy": -1.3668526533944413e-23,
+    "kappa_x": 1.2591838599873197e-22,
+    "kappa_y": -5.273691842251406e-22,
+    "kappa_xy": -3.5190480624253846e-39
   },
   "A": [
     [

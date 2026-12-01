@@ -1,5 +1,5 @@
 /*
- * LayupLab browser engine — a dependency-free JavaScript port of the Python reference
+ * Crago's CLS browser engine — a dependency-free JavaScript port of the Python reference
  * implementation (layuplab/*.py). Cross-validated against Python by ui/validate_engine.js.
  *
  * Units: MPa, mm, N/mm, N*mm/mm, degC.  Engineering shear strain.  Ply 1 at z = -h/2 (top).
@@ -142,8 +142,10 @@
     }
     seq() { let out = this.item(); while (this.peek() === "/" || this.peek() === ",") { this.i++; out = out.concat(this.item()); } return out; }
     item() {
+      const mult = /^(\d+)\(/.exec(this.s.slice(this.i));     // leading multiplier: 2(45/0/-45)
+      if (mult) this.i += mult[1].length;
       if (this.peek() === "(") {
-        this.i++; let inner = this.seq(); this.eat(")"); const n = this.count(true); const t = this.tag();
+        this.i++; let inner = this.seq(); this.eat(")"); const n = this.count(true) * (mult ? parseInt(mult[1], 10) : 1); const t = this.tag();
         if (inner.some(p => p[1])) throw new LayupError("A mid-plane (bar) ply cannot be inside a repeated group");
         if (t) inner = inner.map(p => [p[0], p[1], p[2] || t]);
         let out = []; for (let k = 0; k < n; k++) out = out.concat(inner); return out;
@@ -166,8 +168,9 @@
   function wrap(a) { a = ((a + 90) % 180 + 180) % 180 - 90; if (a === -90) a = 90; return a === 0 ? 0 : a; }
   function parseLayupTagged(text) {
     if (Array.isArray(text)) return text.map(a => (Array.isArray(a) ? [Number(a[0]), a[1] || null] : [Number(a), null]));
-    const s = normalize(String(text));
+    let s = normalize(String(text));
     if (!s) throw new LayupError("Enter a stacking sequence, for example [0/±45/90]s");
+    while (s.startsWith("([") && s.endsWith(")")) s = s.slice(1, -1);     // ([0/±45/90]s) -> [0/±45/90]s
     const p = new Parser(s);
     if (s[0] !== "[") {
       const plies = p.seq();
@@ -176,13 +179,17 @@
       return plies.map(q => [wrap(q[0]), q[2] || null]);
     }
     p.eat("[");
-    const plies = p.seq();
+    let plies = p.seq();
     if (p.peek() !== "]") throw new LayupError(p.peek() ? `Unexpected '${p.peek()}' at position ${p.i + 1}` : "Missing closing ']'");
     p.i++;
     const rest = s.slice(p.i);
-    const m = /^_?(\d*)([sS]?)(\d*)([tT]?)$/.exec(rest);
-    if (!m) throw new LayupError(`Could not read the suffix '${rest}'`);
+    const m = /^_?(\d*)((?:[oO]_?)?[sS]?)(\d*)([tT]?)$/.exec(rest);
+    if (!m || (/^[oO]/.test(m[2]) && !/[sS]$/.test(m[2]))) throw new LayupError(`Could not read the suffix '${rest}'`);
     const nb = m[1] ? parseInt(m[1], 10) : 1, sym = !!m[2], na = m[3] ? parseInt(m[3], 10) : 1;
+    if (/^[oO]/.test(m[2])) {          // odd symmetric: the last ply listed is the mid-plane ply
+      if (plies.slice(0, -1).some(q => q[1])) throw new LayupError("Use either 'os' or a barred mid-plane ply, not both");
+      plies = plies.slice(0, -1).concat([[plies[plies.length - 1][0], true, plies[plies.length - 1][2]]]);
+    }
     const bars = plies.map((q, k) => (q[1] ? k : -1)).filter(k => k >= 0);
     if (bars.length) {
       if (!sym) throw new LayupError("A mid-plane bar ply needs an 's' (symmetric) suffix");
@@ -203,6 +210,59 @@
   const parseLayup = text => parseLayupTagged(text).map(q => q[0]);
   const fmtAngle = a => (Number.isInteger(a) ? String(a) : String(+a.toFixed(4)));
   const formatLayup = angles => angles.map(fmtAngle).join("/");
+
+  // ------------------------------------------------------------------ shorthand (shortest standard code)
+  const fmtA = a => String(+(+a).toFixed(6));
+  function encodePlies(unit, groups) {
+    // dynamic programming over tokens: θ_n runs, (±θ)_n pair runs, and (block)_n repeats; fewest tokens, then shortest text
+    const n = unit.length, same = (x, y) => x[0] === y[0] && x[1] === y[1];
+    const best = new Array(n + 1).fill(null); best[n] = [[0, 0], []];
+    const eqSlice = (i, j, L) => { for (let k = 0; k < L; k++) if (!same(unit[i + k], unit[j + k])) return false; return true; };
+    for (let i = n - 1; i >= 0; i--) {
+      const [a, t] = unit[i], tag = t ? "@" + t : "", cands = [];
+      for (let c = 1; i + c <= n && same(unit[i + c - 1], [a, t]); c++) cands.push([c, fmtA(a) + (c > 1 ? "_" + c : "") + tag]);
+      if (a !== 0 && a !== 90 && i + 1 < n && same(unit[i + 1], [-a, t])) {
+        for (let c = 1; i + 2 * c <= n && same(unit[i + 2 * c - 2], [a, t]) && same(unit[i + 2 * c - 1], [-a, t]); c++) {
+          const body = (a > 0 ? "±" : "∓") + fmtA(Math.abs(a));
+          cands.push([2 * c, (c > 1 ? `(${body})_${c}` : body) + tag]);
+        }
+      }
+      if (groups) for (let L = 2; L <= Math.floor((n - i) / 2); L++) {
+        let r = 1; while (i + (r + 1) * L <= n && eqSlice(i, i + r * L, L)) r++;
+        if (r >= 2) { const inner = encodePlies(unit.slice(i, i + L), false).join("/");
+          for (let k = 2; k <= r; k++) cands.push([k * L, `(${inner})_${k}`]); }
+      }
+      for (const [used, tok] of cands) {
+        const rest = best[i + used], cost = [rest[0][0] + 1, rest[0][1] + tok.length + 1];
+        if (!best[i] || cost[0] < best[i][0][0] || (cost[0] === best[i][0][0] && cost[1] < best[i][0][1])) best[i] = [cost, [tok].concat(rest[1])];
+      }
+    }
+    return best[0][1];
+  }
+  function period(seq) { const n = seq.length;
+    for (let p = 1; p <= n; p++) if (n % p === 0 && seq.every((x, k) => x[0] === seq[k % p][0] && x[1] === seq[k % p][1])) return p;
+    return n; }
+  function compactNotation(plies) {
+    const items = plies.map(p => (Array.isArray(p) ? [wrap(+p[0]), p[1] && p[1] !== "A" ? p[1] : null] : [wrap(+p), null]));
+    const n = items.length; if (!n) return "[]";
+    const eq = (x, y) => x[0] === y[0] && x[1] === y[1];
+    if (items.every(x => eq(x, items[0]))) return "[" + encodePlies(items, true)[0] + "]";
+    if (n >= 2 && items.every((x, k) => eq(x, items[n - 1 - k]))) {
+      const half = items.slice(0, Math.floor(n / 2));
+      if (n % 2) return "[" + encodePlies(half, true).concat(encodePlies([items[(n - 1) / 2]], true)).join("/") + "]os";
+      const p = period(half), k = half.length / p;
+      return "[" + encodePlies(half.slice(0, p), true).join("/") + "]" + (k > 1 ? k + "s" : "s");
+    }
+    const p = period(items), k = n / p;
+    return "[" + encodePlies(items.slice(0, p), true).join("/") + "]" + (k > 1 ? String(k) : "T");
+  }
+  function laminateFamily(angles, fabric) {
+    const fam = { 0: 0, 45: 0, 90: 0, other: 0 };
+    const add_ = (a, w) => { a = Math.abs(wrap(a)); fam[a === 0 ? 0 : a === 90 ? 90 : a === 45 ? 45 : "other"] += w; };
+    angles.forEach((a, k) => { if (fabric && fabric[k]) { add_(a, 0.5); add_(a + 90, 0.5); } else add_(a, 1); });
+    const n = angles.length;
+    return { p0: 100 * fam[0] / n, p45: 100 * fam[45] / n, p90: 100 * fam[90] / n, pOther: 100 * fam.other / n };
+  }
 
   // ------------------------------------------------------------------ transforms
   function Tsig(t) { const r = t * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
@@ -420,6 +480,80 @@
   const LOC = ["top", "mid", "bottom"];
   const EMPTY = new Set();
 
+  // Exact first-failure load factor along s0 + R·s1 for an undamaged ply (used to screen layups quickly).
+  // Between sign changes of σ1, σ2, τ12, ε1, ε2, γ12 every mode index is a polynomial of degree ≤ 2 in R,
+  // so each interval is fitted exactly from three samples and solved in closed form.
+  function fastStrengthRatio(crit, s0, s1, e0, e1, m, f12, ha, cap) {
+    const fi = R => modeIndices(crit, add(s0, scl(s1, R)), add(e0, scl(e1, R)), m, f12, ha);
+    const max0 = Math.max(...Object.values(fi(0)));
+    if (max0 >= 1) return 0;
+    const bps = [0];
+    for (let c = 0; c < 3; c++) {
+      if (s1[c] !== 0) { const r = -s0[c] / s1[c]; if (r > 0 && r < cap) bps.push(r); }
+      if (e1[c] !== 0) { const r = -e0[c] / e1[c]; if (r > 0 && r < cap) bps.push(r); }
+    }
+    bps.sort((x, y) => x - y); bps.push(cap);
+    // merge breakpoints closer than 1e-9 (relative): σ and ε components often change sign at the same R,
+    // and a fit over a sliver of width ~1e-17 is pure round-off
+    const pts = [bps[0]];
+    for (const b of bps.slice(1)) if (b - pts[pts.length - 1] > 1e-9 * Math.max(b, 1e-30)) pts.push(b); else pts[pts.length - 1] = Math.max(pts[pts.length - 1], b);
+    const fiMax = R => Math.max(...Object.values(fi(R)));
+    // polish a candidate root on the true index: bisection in a bracket r(1 ± d), d = 1e-7, then wider;
+    // a candidate that does not bracket a real crossing is rejected (returns NaN). Precision ~1e-8 relative.
+    const polish = (r, a, b) => {
+      for (const d of [1e-7, 1e-4, 1e-2]) {
+        let lo = Math.max(a, r * (1 - d)), hi = Math.min(b, r * (1 + d));
+        if (fiMax(hi) < 1) continue;
+        if (fiMax(lo) >= 1) { if (lo === a) return a; continue; }
+        for (let it = 0; it < 60 && hi - lo > 1e-8 * hi; it++) { const md = 0.5 * (lo + hi); if (fiMax(md) >= 1) hi = md; else lo = md; }
+        return hi;
+      }
+      return NaN;
+    };
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k], b = pts[k + 1]; if (!(b > a)) continue;
+      const w = Math.min(b - a, Math.max(cap * 1e-3, 1e-12));   // sample near the start: the fit is exact, but better conditioned there
+      const xs = [a + 0.25 * w, a + 0.5 * w, a + 0.75 * w], ys = xs.map(fi);
+      let first = Infinity;
+      for (const key of Object.keys(ys[0])) {
+        // quadratic through the three samples: p(R) = c2 R² + c1 R + c0
+        const [x0, x1, x2] = xs, [y0, y1, y2] = ys.map(y => y[key]);
+        const d01 = (y1 - y0) / (x1 - x0), d12 = (y2 - y1) / (x2 - x1), c2 = (d12 - d01) / (x2 - x0);
+        const c1 = d01 - c2 * (x0 + x1), c0 = y0 - c1 * x0 - c2 * x0 * x0;
+        const p = R => (c2 * R + c1) * R + c0, scale = Math.max(Math.abs(y0), Math.abs(y1), Math.abs(y2), 1);
+        if (p(a) >= 1 - 1e-12 && fiMax(a + 1e-12 * Math.max(a, 1e-30)) >= 1) { first = Math.min(first, a); continue; }
+        const roots = [];
+        if (Math.abs(c2) * w * w <= 1e-12 * scale) { if (c1 !== 0) roots.push((1 - c0) / c1); }
+        else { const disc = c1 * c1 - 4 * c2 * (c0 - 1);
+          if (disc >= 0) { const q = -0.5 * (c1 + Math.sign(c1 || 1) * Math.sqrt(disc)); roots.push(q / c2); if (q !== 0) roots.push((c0 - 1) / q); } }
+        for (const r of roots.sort((x, y) => x - y)) {
+          if (!(r > a && r <= b * (1 + 1e-12))) continue;
+          const rp = polish(r, a, b);
+          if (rp === rp) { first = Math.min(first, rp); break; }
+        }
+      }
+      if (isFinite(first)) return first;
+    }
+    return Infinity;
+  }
+  function fastFirstPlyFailure(lam, load, crit, f12 = -0.5, ha = 0) {
+    const r0 = solve(lam, [0, 0, 0], [0, 0, 0], load.dT || 0, load.dC || 0), r1 = solve(lam, load.N, load.M, 0, 0);
+    let R = Infinity;
+    lam.plies.forEach((p, k) => {
+      const m = p.mat;
+      // stresses vary linearly through a ply and every criterion here is largest at a ply surface,
+      // so the top (0) and bottom (2) points decide first failure; the mid-ply point is skipped
+      for (const j of [0, 2]) {
+        const s1 = r1.plies[k].stress_12[j];
+        const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
+        const cap = ratio > 0 ? 1e4 / ratio : Infinity;
+        if (!isFinite(cap)) { if (failureIndex(crit, r0.plies[k].stress_12[j], r0.plies[k].strain_12[j], m, EMPTY, f12, ha) >= 1) R = 0; continue; }
+        R = Math.min(R, fastStrengthRatio(crit, r0.plies[k].stress_12[j], s1, r0.plies[k].strain_12[j], r1.plies[k].strain_12[j], m, f12, ha, cap));
+      }
+    });
+    return R;
+  }
+
   function plyStrengths(lam, load, crit, disabled, f12 = -0.5, ha = 0, baseMats) {
     disabled = disabled || lam.plies.map(() => EMPTY);
     const r0 = solve(lam, [0, 0, 0], [0, 0, 0], load.dT || 0, load.dC || 0);
@@ -546,7 +680,7 @@
       if (others.length) detail += " + " + others.join(", ");
       events.push({ step, R: level, plies: failing.map(p => p.ply), modes: failing.map(p => p.mode), mode: lead.mode, detail,
         location: lead.location, trigger, before, after, cte, redistribution: changes.slice(0, 6), coupling, interfaces,
-        effect: modeEffect(lead.mode, fab), curveIndex: curveL.length - 1 });
+        effect: modeEffect(lead.mode, fab), curveIndex: curveL.length - 1, A: lam.A, B: lam.B, D: lam.D });
       const c = dot(Lh, mv(lam.abd, Lh)), allDead = flags.every(f => f.fiber);
       if (allDead || c / c0 > st.collapse_ratio) {
         ultimate = level; collapsed = true;
@@ -695,7 +829,136 @@
     };
   }
 
-  const LL = { LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+
+  // ------------------------------------------------------------------ micromechanics
+  function halpinTsai(Pf, Pm, Vf, xi) { const eta = (Pf / Pm - 1) / (Pf / Pm + xi); return Pm * (1 + xi * eta * Vf) / (1 - eta * Vf); }
+  function propertyEstimates({ E1f, G12f, nu12f, Em, num, Vf, E2f = null, Gm = null }) {
+    if (!(Vf >= 0 && Vf <= 1)) throw new Error("Vf must be between 0 and 1");
+    E2f = E2f == null ? E1f : E2f; Gm = Gm == null ? Em / (2 * (1 + num)) : Gm;
+    const Vm = 1 - Vf;
+    return { Vf, E1_rom: E1f * Vf + Em * Vm, nu12_rom: nu12f * Vf + num * Vm, E2_irom: 1 / (Vf / E2f + Vm / Em),
+      E2_ht: halpinTsai(E2f, Em, Vf, 2), G12_irom: 1 / (Vf / G12f + Vm / Gm), G12_ht: halpinTsai(G12f, Gm, Vf, 1), Gm };
+  }
+
+  // ------------------------------------------------------------------ design searches
+  const D_TERMS = { D11: [0, 0], D22: [1, 1], D12: [0, 1], D66: [2, 2], D16: [0, 2], D26: [1, 2] };
+  const termValue = (D, term) => (term === "bend_twist" ? Math.abs(D[0][2]) + Math.abs(D[1][2]) : D[D_TERMS[term][0]][D_TERMS[term][1]]);
+  function nPermutations(keys) { const c = {}; keys.forEach(k => (c[k] = (c[k] || 0) + 1));
+    let f = 1; for (let i = 2; i <= keys.length; i++) f *= i; Object.values(c).forEach(v => { for (let i = 2; i <= v; i++) f /= i; }); return Math.round(f); }
+  function* multisetPermutations(keys) {
+    const uniq = [...new Set(keys)], counts = {}; keys.forEach(k => (counts[k] = (counts[k] || 0) + 1));
+    const n = keys.length, out = new Array(n);
+    function* rec(pos) { if (pos === n) { yield out.slice(); return; }
+      for (const u of uniq) if (counts[u]) { counts[u]--; out[pos] = u; yield* rec(pos + 1); counts[u]++; } }
+    yield* rec(0);
+  }
+  function isSymmetricStack(plies) { const n = plies.length;
+    for (let k = 0; k < Math.floor(n / 2); k++) { const a = plies[k], b = plies[n - 1 - k]; if (a.angle !== b.angle || a.mat !== b.mat || a.t !== b.t) return false; }
+    return true; }
+  function stackingOrderSearch(lam, term = "D66", maximize = true, keepSymmetric = true, top = 5, limit = 400000) {
+    if (!(term in D_TERMS) && term !== "bend_twist") throw new Error("Unknown stiffness term " + term);
+    const plies = lam.plies, n = plies.length, sym = keepSymmetric && isSymmetricStack(plies);
+    const movable = sym ? plies.slice(0, Math.floor(n / 2)) : plies.slice(), mid = sym && n % 2 ? [plies[(n - 1) / 2]] : [];
+    const keyOf = p => `${p.angle}|${p.tag || "A"}|${p.t}|${p.mat.key || p.mat.name}`, byKey = {};
+    movable.forEach(p => { const k = keyOf(p); if (!byKey[k]) byKey[k] = p; });
+    const keys = movable.map(keyOf), total = nPermutations(keys);
+    if (total > limit) throw new Error(`${total.toLocaleString()} distinct orders is too many to search (limit ${limit.toLocaleString()}). Search a smaller laminate.`);
+    const sign = maximize ? 1 : -1, res = [];
+    for (const order of multisetPermutations(keys)) {
+      let seq = order.map(k => byKey[k]); if (sym) seq = seq.concat(mid, seq.slice().reverse());
+      const h = seq.reduce((a, p) => a + p.t, 0); let z0 = -h / 2; const D = zeros(3, 3);
+      for (const p of seq) { const z1 = z0 + p.t, w = (z1 ** 3 - z0 ** 3) / 3; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) D[i][j] += p.Qbar[i][j] * w; z0 = z1; }
+      res.push([sign * termValue(D, term), order]);
+    }
+    res.sort((x, y) => y[0] - x[0]);
+    const cand = r => { let seq = r[1].map(k => byKey[k]); if (sym) seq = seq.concat(mid, seq.slice().reverse());
+      const pl = seq.map(p => [p.angle, p.tag || null]); return { value: sign * r[0], plies: pl, notation: compactNotation(pl) }; };
+    const bv = res[0][0], ties = res.filter(r => Math.abs(r[0] - bv) <= 1e-9 * Math.max(Math.abs(bv), 1e-30)).length;
+    return { term, maximize, symmetric: sym, nOrders: res.length, best: res.slice(0, top).map(cand), worst: cand(res[res.length - 1]),
+             nTies: ties, current: termValue(lam.D, term) };
+  }
+  function layupUnits(angles, balanced) {
+    const seen = new Set(), units = [];
+    const push = u => { const k = u.join(","); if (!seen.has(k)) { seen.add(k); units.push(u); } };
+    angles.forEach(a => { a = +a; if (a === 0 || a === 90) push([a]); else if (balanced) { push([a, -a]); push([-a, a]); } else { push([a]); push([-a]); } });
+    return units;
+  }
+  function* unitSequences(units, size) {
+    if (size === 0) { yield []; return; }
+    for (const u of units) if (u.length <= size) for (const rest of unitSequences(units, size - u.length)) yield u.concat(rest);
+  }
+  function repOrder(counts, units) {
+    // one representative half-stack for a composition: round-robin so no long runs of one angle
+    const left = counts.slice(), out = [];
+    let guard = 0;
+    while (left.some(c => c > 0) && guard++ < 1000) for (let u = 0; u < units.length; u++) if (left[u] > 0) { out.push(...units[u]); left[u]--; }
+    return out;
+  }
+  function* compositions(sizes, total, k = 0) {
+    // counts c_k >= 0 with sum(c_k * sizes[k]) == total
+    if (k === sizes.length - 1) { if (total % sizes[k] === 0) yield [total / sizes[k]]; return; }
+    for (let c = 0; c * sizes[k] <= total; c++) for (const rest of compositions(sizes, total - c * sizes[k], k + 1)) yield [c].concat(rest);
+  }
+  // Generator form: yields {evaluated, n} about every 200 candidates so a page can show progress and stay responsive.
+  function* lightestLayupSteps(mat, load, settings, opts = {}) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    const o = Object.assign({ angles: [0, 45, 90], balanced: true, allowOdd: true, maxPlies: 16, requiredR: 1, minFamily: 0, tPly: null, top: 5, maxEvals: 60000 }, opts);
+    const t = o.tPly != null ? o.tPly : mat.t_ply;
+    if (!load.N.concat(load.M).some(x => x !== 0)) throw new Error("The lightest-layup search needs a mechanical load");
+    // With no moments, a symmetric laminate's ply stresses depend only on [A]: the stacking order
+    // cannot change R, so only ply counts per angle are searched (exact, and far fewer candidates).
+    const inPlane = load.M.every(x => x === 0);
+    // With no shear or twist load (Nxy = Mxy = 0) a laminate and its mirror image (+θ <-> -θ) have the same R,
+    // so sequences whose first ±θ pair starts with -θ are skipped.
+    const mirrorFree = load.N[2] === 0 && load.M[2] === 0;
+    const units = inPlane ? layupUnits(o.angles, o.balanced).filter(u => !(u.length === 2 && u[0] < 0)) : layupUnits(o.angles, o.balanced);
+    const angSet = new Set(o.angles.map(Number));
+    const mids = o.allowOdd ? [0, 90].filter(a => angSet.has(a)) : [];
+    const fams = [["p0", 0], ["p45", 45], ["p90", 90]].filter(([, a]) => o.angles.some(x => Math.abs(+x) === a)).map(([k]) => k);
+    const cache = {}, ply = a => (cache[a] || (cache[a] = makePly(a, mat, t)));
+    const sizes = units.map(u => u.length);
+    const confirm = full => {       // same solver as the analysis tabs, so reported R and mode match them
+      const f = firstPlyFailure(laminate(full.map(ply)), load, st.criterion, st.f12, st.hashin_alpha);
+      return { plies: full, notation: compactNotation(full), R: f.R, mode: f.critical.length ? f.critical[0].mode : "",
+               critical: [...new Set(f.critical.map(p => p.ply))].sort((x, y) => x - y), family: laminateFamily(full) };
+    };
+    const firstPairNegative = seq => { for (let i = 0; i + 1 < seq.length; i++) if (seq[i] !== 0 && seq[i] !== 90) return seq[i] < 0; return false; };
+    let evaluated = 0; const fastBest = {};
+    const finish = (nPlies, passing, extra) => {
+      const bestByCount = {};
+      for (const n of Object.keys(fastBest)) bestByCount[n] = confirm(fastBest[n].plies);
+      return Object.assign({ nPlies, passing, bestByCount, evaluated, requiredR: o.requiredR, inPlane, incomplete: false }, extra || {});
+    };
+    for (let n = 1; n <= o.maxPlies; n++) {
+      const half = Math.floor(n / 2), options = n % 2 === 0 ? [[]] : mids.map(m => [m]);
+      if (!options.length) continue;
+      const passing = [];
+      const halves = inPlane ? (function* () { for (const c of compositions(sizes, half)) yield repOrder(c, units); })() : unitSequences(units, half);
+      for (const seq of halves) {
+        if (mirrorFree && !inPlane && firstPairNegative(seq)) continue;
+        for (const mid of options) {
+          const full = seq.concat(mid, seq.slice().reverse());
+          if (o.minFamily) { const f = laminateFamily(full); if (fams.some(k => f[k] < o.minFamily - 1e-9)) continue; }
+          if (++evaluated > o.maxEvals) { evaluated--; return finish(null, [], { incomplete: true, searchedTo: n - 1 }); }
+          if (evaluated % 200 === 0) yield { evaluated, n };
+          const R = fastFirstPlyFailure(laminate(full.map(ply)), load, st.criterion, st.f12, st.hashin_alpha);
+          if (!fastBest[n] || R > fastBest[n].R) fastBest[n] = { R, plies: full };
+          if (R >= o.requiredR * (1 - 1e-6)) passing.push({ R, plies: full });
+        }
+      }
+      const confirmed = passing.map(c => confirm(c.plies)).filter(c => c.R >= o.requiredR * (1 - 1e-12));
+      if (confirmed.length) { confirmed.sort((x, y) => y.R - x.R); return finish(n, confirmed.slice(0, o.top)); }
+    }
+    return finish(null, []);
+  }
+  function lightestLayup(mat, load, settings, opts) {
+    const it = lightestLayupSteps(mat, load, settings, opts);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+
+
+
+  const LL = { lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
     arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,

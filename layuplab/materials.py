@@ -5,7 +5,7 @@ browser app. Users can add their own materials as JSON files (see ``material_fro
 in ``~/.layuplab/materials/``, in ``./materials/`` or in the folder named by the
 ``LAYUPLAB_MATERIALS`` environment variable.
 
-Internal unit system (used everywhere in LayupLab):
+Internal unit system (used everywhere in Crago's CLS):
     stress / modulus ............ MPa  (N/mm^2)
     length / thickness .......... mm
     force resultant N ........... N/mm
@@ -233,7 +233,8 @@ ALIASES = {
     "eglass": "E-glass/epoxy", "e-glass": "E-glass/epoxy", "glass/epoxy": "E-glass/epoxy",
     "e-glass/epoxy": "E-glass/epoxy",
     "kevlar": "Kevlar49/epoxy", "kevlar49": "Kevlar49/epoxy", "kevlar49/epoxy": "Kevlar49/epoxy",
-    "as4 tape": "AS4/3501-6 tape (AE project)", "as4/3501-6 tape": "AS4/3501-6 tape (AE project)",
+    "as4 tape": "AS4/3501-6 tape (AE project)", "as4 tape rt": "AS4/3501-6 tape (AE project)",
+    "as4 tape -65f": "AS4/3501-6 tape -65F dry (AE project)", "as4 tape 250f": "AS4/3501-6 tape 250F dry (AE project)", "as4/3501-6 tape": "AS4/3501-6 tape (AE project)",
     "as4 cloth": "AS4/3501-6 cloth (AE project)", "as4/3501-6 cloth": "AS4/3501-6 cloth (AE project)",
 }
 
