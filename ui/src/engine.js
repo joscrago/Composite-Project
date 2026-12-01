@@ -1,5 +1,5 @@
 /*
- * Crago's CLS browser engine — a dependency-free JavaScript port of the Python reference
+ * Crago's CLA browser engine — a dependency-free JavaScript port of the Python reference
  * implementation (layuplab/*.py). Cross-validated against Python by ui/validate_engine.js.
  *
  * Units: MPa, mm, N/mm, N*mm/mm, degC.  Engineering shear strain.  Ply 1 at z = -h/2 (top).

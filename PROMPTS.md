@@ -1,6 +1,6 @@
 # AI development log
 
-This log documents how Crago's CLS (working name LayupLab) is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
+This log documents how Crago's CLA (Composite Layer Analysis; earlier names Crago's CLS and LayupLab) is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
 
 ---
 
@@ -155,6 +155,44 @@ This log documents how Crago's CLS (working name LayupLab) is built with an AI c
 2. **Small-field number formatting.** The first `.f06` printed reals as integers (`274000` in a MAT8 real field) and let 8-character numbers run together. A first fix then picked the shortest form and lost precision (`1.2345678e-5` → `0.000012`). The formatter now keeps a decimal point on every real and picks the most accurate form that fits.
 3. **Python multi-station search too slow** (more than 5 minutes). Re-solving each candidate at every station was replaced by superposing unit-load responses and making one vectorized strength-ratio call (about 25 s).
 4. **Engineering flag for the hand calculations.** With the 350 °F cure, the 90° plies carry about 4,000 µε of residual transverse strain against a 4,530 µε allowable. Under strict first-ply failure, any wall with 90° plies cracks them early in the load (R ≈ 0.1), so the course's design criterion needs to be confirmed.
+
+---
+
+## Session 6 (2026-12-01, after midnight): CAD import groundwork (v0.6)
+
+**Prompts (verbatim):**
+> can we work towards importing a CAD file such as Nx, Solidworks, and other common engineering CAD tools
+
+> since usage is running out, just start the base work to incorporate CAD imports for the future. I will do all the project calculations tomorrow after you finish the scheduled work
+
+**Approach:** Native NX and SolidWorks files need the vendors' own kernels, so the plan targets the neutral exports. STL comes first (no dependencies), then STEP/IGES through an OpenCascade WebAssembly build. The engineering value of an import is turning a shape into running loads, so the base work goes all the way from STL to a laminate check: slicing, wall extraction, section properties, and a general single-cell closed-section shear-flow solver.
+
+**Verification performed:**
+- The general solver reproduces the tube module's formulas for a circle.
+- A rotated tube STL gives the right axis, wall thickness, I and J.
+- Box sections match closed-form I, J, Bredt torsion and the web shear flow.
+- Binary and ASCII STL read identically.
+- An open mesh is detected.
+- The CLI result for the design-project tube from an STL in inches matches the `tube` command (R ≈ 0.650 at about 46–50° from the top).
+
+**Issues caught during review:**
+1. **Mirrored angle label in the tube module.** Deriving the general shear-flow signs showed that the tube's θ had been documented in the mirror direction. Every R and margin was unaffected, because the same set of (Nx, Nxy) pairs occurs around the tube; only the label changed. It is now "counter-clockwise looking at the tip end", consistent with the general solver.
+2. **Unit mix-up in the first CLI run.** The laminate thickness in mm was applied to geometry read in inches (wall shown as 3.434 in). The laminate check itself was already converted correctly; the display now converts too.
+
+---
+
+## Session 6b (2026-12-01): Final name
+
+**Prompt (verbatim):**
+> also we are going to finalize the title to be Crago's CLA, where the small section should read Composite Layer Analysis, in addition, I added a file in my Career folder called Composites Project that I would like to store some of the important data in
+
+**Delivered:**
+- **Renamed everywhere to Crago's CLA (Composite Layer Analysis):** the app header and title, reports, `.f06` headers, workbook and MATLAB exports, the CLI (`crago-cla`; `crago-cls` and `layuplab` still work), README and roadmap.
+- **New file name:** the built app is now `ui/crago-cla.html`.
+- **Kept for compatibility:** the Python package name and the browser storage keys, so saved materials and old links keep working.
+- **Session history:** earlier session entries keep the names that were current at the time.
+
+**Not finished:** saving the important data into the Career > Composites Project location. That folder is not connected to the session, and the request for Desktop access was blocked by an automatic permission check. Josh needs to connect the folder in the Claude desktop app.
 
 ---
 

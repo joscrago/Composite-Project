@@ -1,8 +1,8 @@
-# Crago's CLS
+# Crago's CLA: Composite Layer Analysis
 
 **Composite laminate analysis by Josh Crago: Classical Laminate Theory, hygrothermal residual stress, five ply failure criteria, and progressive failure with cascade detection, in Python and in a single-file browser app.**
 
-The Python package is still imported as `layuplab` (the project's working name), and the command-line tool answers to both `crago-cls` and `layuplab`.
+The Python package is still imported as `layuplab` (the project's working name). The command-line tool answers to `crago-cla`, and to the earlier names `crago-cls` and `layuplab`.
 
 Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),90_2]s`, `[-/+45, 90, +/-45, 0]os` …), one or more ply materials, loads and a temperature change. Tape and cloth can be mixed in one laminate by tagging plies: `[45@B/0_3/90]s`. It returns:
 
@@ -18,11 +18,11 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),
 * a **NASTRAN/PATRAN-style `.f06`** for a laminate or for every station of the tube: bulk data echo (MAT8, PCOMP), the equivalent PSHELL/MAT2, element forces, layered-composite stresses and strains, failure indices and strength ratios
 * a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
 * a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
-* a **browser app** (`ui/crago-cls.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, seven result tabs and a Tools tab
+* a **browser app** (`ui/crago-cla.html`): one self-contained file that runs offline. It has an exploded ply-stack view, a load slider that replays the failure cascade, seven result tabs and a Tools tab
 
 ### Browser app
 
-Open `ui/crago-cls.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
+Open `ui/crago-cla.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
 
 **Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
@@ -57,16 +57,16 @@ layuplab analyze "[45@B/0_3/45@B/90]s" -m "as4 tape" --mat B="as4 cloth" --units
 layuplab materials                                    # library + your own folders, grouped by type
 layuplab materials --show "as4 tape" --units US > materials/my_tape.json   # template to edit
 
-# homework tools (crago-cls is the same program)
-crago-cls parse "[45,-45,0,0,-45,45,90,45,-45,0,0,-45,45]"     # -> [±45/0_2/∓45/90]os, family 30.8/61.5/7.7 %
-crago-cls micro --Ef 40 --Gf 8 --nuf 0.35 --Em 0.5 --Gm 0.2 --num 0.3 --Vf 0.55 --spread 0.05
-crago-cls qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
-crago-cls order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66 --units US      # -> [±45/±22.5/0/90]s
-crago-cls lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10   # -> [0/±45/90]os
+# homework tools (crago-cla is the same program)
+crago-cla parse "[45,-45,0,0,-45,45,90,45,-45,0,0,-45,45]"     # -> [±45/0_2/∓45/90]os, family 30.8/61.5/7.7 %
+crago-cla micro --Ef 40 --Gf 8 --nuf 0.35 --Em 0.5 --Gm 0.2 --num 0.3 --Vf 0.55 --spread 0.05
+crago-cla qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
+crago-cla order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66 --units US      # -> [±45/±22.5/0/90]s
+crago-cla lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10   # -> [0/±45/90]os
 
 # design project tube: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb at the tip
-crago-cls tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
-crago-cls tube -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain --lightest --rule10
+crago-cla tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
+crago-cla tube -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain --lightest --rule10
 ```
 
 **Tube model.** Mid-surface radius R = OD/2 − h/2; bending moment M(x) = V(L − x); Nx(θ) = P/2πR + M cos θ/πR²; Nxy(θ) = T/2πR² + V sin θ/πR; Ny = 0. θ is measured from the top (the tension side for a downward tip load), laminate x is the tube axis and ply 1 is the outer surface. EA = Ex·h·2πR, EI = Ex·h·πR³, GJ = Gxy·h·2πR³, tip deflection V L³/3EI + V L/(Gxy·h·πR), tip twist T L/GJ. Shell buckling, fixture effects and non-circular sections are not included yet.
@@ -87,6 +87,34 @@ Progressive failure:
 
 ---
 
+## CAD import (groundwork)
+
+NX `.prt` and SolidWorks `.sldprt` are proprietary formats that need the vendors' own kernels, so the import path is the neutral formats every CAD tool exports. **STL works now** (Python, no dependencies); **STEP and IGES** are next, through an OpenCascade WebAssembly build (occt-import-js) that tessellates them into the same triangle mesh.
+
+```bash
+# export the part from NX / SolidWorks as STL (binary or ASCII), in inches or mm
+crago-cla section part.stl --units US --stations 0,0.5,1
+crago-cla section part.stl --units US --layup "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --P 65000 --T 275000 --Fw -8000 -c max_strain
+```
+
+`layuplab/cad.py`:
+1. Reads the STL and welds its vertices.
+2. Finds the beam axis (largest spread of the geometry).
+3. Cuts the part with planes along that axis and chains the cuts into closed loops.
+4. Turns each cut into a wall mid-line:
+   * from two nested loops for a solid wall, which also gives the local thickness
+   * from one loop for a surface model
+5. Computes thin-walled section properties: centroid, I<sub>uu</sub>, I<sub>ww</sub>, I<sub>uw</sub>, enclosed area, J.
+
+A general single-cell closed-section solver then gives Nx(s) and Nxy(s) around any closed shape from N, both bending moments, both shears and the torque, and checks the laminate at every point. For a circle it reproduces the tube module exactly. Box sections match the closed-form bending, Bredt torsion and web shear flows.
+
+Planned next:
+- STEP/IGES import in the app
+- multi-cell and open sections
+- regions with different laminates (modulus-weighted sections)
+- a 3D view of the part coloured by margin
+- a NASTRAN round trip: write PCOMP/MAT8 cards for PATRAN, then read element forces back from the `.f06` for ply checks
+
 ## What it solves: the analysis chain
 
 | # | Tool | What is computed | Module |
@@ -106,6 +134,7 @@ Progressive failure:
 | 13 | Interlaminar shear | τxz, τyz through the thickness from transverse shear resultants Qx, Qy, by integrating equilibrium (course notes; isotropic check 1.5 Q/t) | `clt.py` |
 | 14 | Free-edge indicator | Sign and relative size of interlaminar σz at each interface from the moment of the CLT σy (or σx) above it (Pagano–Pipes) | `clt.py` |
 | 15 | Envelopes | FPF and ultimate envelopes in N<sub>x</sub>–N<sub>y</sub>, with and without residual stress | `analysis.py` |
+| 15a | CAD sections | STL read, beam-axis detection, plane slicing into loops, wall mid-line and thickness, thin-walled section properties, general closed-section running loads and wall checks | `cad.py` |
 | 15b | Thin-walled tube | Running loads around a cantilevered circular tube from T, P and a tip load; first-ply failure at every station; section stiffness, tip deflection and twist | `tube.py` |
 | 16 | Design searches | Best stacking order for one D term (exhaustive over distinct orders, kept symmetric); lightest symmetric layup that carries a load case (exhaustive by ply count, 10% rule and balance optional) | `design.py` |
 | 17 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON; in the app, an Excel workbook and a MATLAB script | `report.py`, `ui/src/xlsx.js` |
@@ -172,7 +201,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 147 checks, including:
+`pytest` runs 153 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -185,6 +214,7 @@ These are typical published values for teaching and preliminary design. They are
 * Interlaminar shear reproduces the isotropic 1.5 Q/t result from the course-notes exercise and vanishes at both faces. Free-edge σz has the classic sign for [90/0]s (tensile) versus [0/90]s (compressive).
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
 * Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
+* CAD groundwork: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected.
 * Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
 * The browser engine matches Python to within 1e-7 or better in all 6,449 cross-validation checks (tube stations and the tube's thinnest-wall search included). Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
@@ -198,20 +228,20 @@ The model uses plane stress per ply and perfect bonding. Interlaminar shear come
 ## Project layout
 
 ```
-layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  report.py  cli.py
+layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  cad.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py
-ui/         crago-cls.html (built app)  build.py  src/{engine.js, xlsx.js, f06.js, app.js, styles.css, index.html}
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
+ui/         crago-cla.html (built app)  build.py  src/{engine.js, xlsx.js, f06.js, app.js, styles.css, index.html}
             fonts/ (Fira Sans, OFL)  tests/{make_reference.py, validate_engine.js}
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs on every push and pull request. It runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cls.html`, `docs/index.html`) matches `ui/src/`.
+`.github/workflows/tests.yml` runs on every push and pull request. It runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
 
 ## How this was built
 
-Crago's CLS is developed by Josh Crago through structured AI pair-programming with Claude: specification → implementation → verification against closed-form and textbook results. `PROMPTS.md` logs the prompts, decisions and checks.
+Crago's CLA is developed by Josh Crago through structured AI pair-programming with Claude: specification → implementation → verification against closed-form and textbook results. `PROMPTS.md` logs the prompts, decisions and checks.
 
 MIT License.

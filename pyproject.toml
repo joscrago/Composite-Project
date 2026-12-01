@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "layuplab"
-version = "0.5.0"
+version = "0.6.0"
 description = "Composite laminate analysis: Classical Laminate Theory, hygrothermal residual stress, ply failure criteria and progressive (cascade) failure"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 layuplab = "layuplab.cli:main"
+crago-cla = "layuplab.cli:main"
 crago-cls = "layuplab.cli:main"
 
 [tool.setuptools.packages.find]

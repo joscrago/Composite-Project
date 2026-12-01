@@ -13,7 +13,7 @@ Examples
   layuplab lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10
   layuplab tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
 
-`crago-cls` is the same program as `layuplab`.
+`crago-cla` is the same program as `layuplab`.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+import numpy as np
 
 from . import __version__
 from .analysis import LoadCase, Settings, analyze
@@ -251,9 +253,56 @@ def _tube(args) -> int:
     return 0
 
 
+def _section(args) -> int:
+    from .cad import (ThinWallSection, cantilever_loads, check_section, read_stl, sections_along)
+    u = Units(args.units or "SI")
+    lf, lu = u.length
+    ff, fu = u.B_unit
+    mf_, mu_ = u.D_unit
+    nf, nu = u.force_res
+    mesh = read_stl(args.file)
+    fr = _floats(args.stations)
+    res = sections_along(mesh, stations=fr, mode=args.mode)
+    print(f"{args.file}: {len(mesh.vertices):,} vertices, {len(mesh.triangles):,} triangles. STL has no units; "
+          f"lengths are read as {lu} (use --units to match the CAD export).")
+    ax = res["axis"]
+    print(f"Beam axis (largest extent) ({ax[0]:.4f}, {ax[1]:.4f}, {ax[2]:.4f}), length {res['length']:.5g} {lu}")
+    lam = None
+    if args.layup:
+        lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    for stn in res["stations"]:
+        head = f"\nStation {stn['fraction']:.3g} of the length (x = {stn['x']:.5g} {lu} from the axis start)"
+        if "wall" not in stn:
+            print(head + ": the plane does not cut a closed section" + (f" ({stn['open_chains']} open chains: is the mesh watertight?)" if stn["open_chains"] else ""))
+            continue
+        wall = stn["wall"]
+        t_geo = float(np.median(wall["thickness"])) if wall["thickness"] is not None else None
+        t = lam.h * lf if lam is not None else (t_geo or 0.0)          # in the file's length units
+        if not t:
+            print(head + ": surface model; give --layup so the wall thickness is known")
+            continue
+        sec = ThinWallSection(wall["midline"], t)
+        print(head + f": {len(stn['loops'])} loop(s), {wall['mode']} wall" + (f", CAD wall {t_geo:.4g} {lu}" if t_geo else "")
+              + (f" (min {wall['thickness'].min():.4g}, max {wall['thickness'].max():.4g})" if t_geo else ""))
+        print(f"  mid-line perimeter {sec.perimeter:.5g} {lu}, enclosed area {sec.enclosed:.5g} {lu}², wall t used {t:.4g} {lu}")
+        print(f"  Iuu {sec.Iuu:.5g}  Iww {sec.Iww:.5g}  Iuw {sec.Iuw:.4g} {lu}⁴   J {sec.J:.5g} {lu}⁴")
+        if lam is not None and (args.P or args.T or args.Fu or args.Fw):
+            # the laminate check runs in internal units (N, mm): convert the file's geometry and the loads
+            sec_mm = ThinWallSection(wall["midline"] / lf, lam.h)
+            loads_mm = cantilever_loads(res["length"] / lf, stn["x"] / lf, P=(args.P or 0.0) / ff, T=(args.T or 0.0) / mf_,
+                                        Fu=(args.Fu or 0.0) / ff, Fw=(args.Fw or 0.0) / ff)
+            chk = check_section(lam, sec_mm, loads_mm, Settings(criterion=args.criterion or "hashin"),
+                                dT=u.to_internal_dtemp(float(args.dT or 0.0)), every=max(1, len(sec_mm.midline) // 72))
+            k = chk.critical
+            pu, pw = chk.points[k] * lf
+            print(f"  critical point (u, w) = ({pu:.4g}, {pw:.4g}) {lu}: Nx {chk.Nx[k] * nf:.6g}, Nxy {chk.Nxy[k] * nf:.6g} {nu}; "
+                  f"R = {chk.R[k]:.4g} (margin {chk.R[k] - 1:+.4g}), {chk.mode} in plies {chk.plies}")
+    return 0
+
+
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="layuplab", description="Crago's CLS: composite laminate analysis (CLT + failure + cascade).")
-    p.add_argument("--version", action="version", version=f"layuplab {__version__}")
+    p = argparse.ArgumentParser(prog="crago-cla", description="Crago's CLA (Composite Layer Analysis): CLT, failure and cascade.")
+    p.add_argument("--version", action="version", version=f"Crago's CLA {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("analyze", help="analyze a laminate")
@@ -347,6 +396,22 @@ def main(argv=None) -> int:
     tb.add_argument("--rule10", action="store_true")
     tb.add_argument("--max-plies", dest="max_plies", type=int, default=60)
     tb.set_defaults(func=_tube)
+
+    sc = sub.add_parser("section", help="cut an STL part into cross-sections; section properties and wall checks")
+    sc.add_argument("file", help="STL file exported from NX, SolidWorks, CATIA, Creo, ...")
+    sc.add_argument("--stations", default="0,0.25,0.5,0.75,1", help="fractions of the length to cut at")
+    sc.add_argument("--mode", choices=("auto", "solid", "surface"), default="auto",
+                    help="solid: two faces per wall; surface: one loop is the mid-line")
+    sc.add_argument("--layup", help="wall laminate for the check (ply 1 = outer surface)")
+    sc.add_argument("-m", "--material")
+    sc.add_argument("--P", type=float, help="axial tip load, tension positive")
+    sc.add_argument("--T", type=float, help="tip torque")
+    sc.add_argument("--Fu", type=float, help="tip force along section u")
+    sc.add_argument("--Fw", type=float, help="tip force along section w (downward is negative)")
+    sc.add_argument("--dT", type=float)
+    sc.add_argument("-c", "--criterion", choices=CRITERIA)
+    sc.add_argument("--units", choices=("SI", "US"), help="units of the STL coordinates and the loads")
+    sc.set_defaults(func=_section)
 
     args = p.parse_args(argv)
     return args.func(args)

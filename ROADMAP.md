@@ -1,4 +1,4 @@
-# Crago's CLS roadmap (≈ 2 months)
+# Crago's CLA (Composite Layer Analysis) roadmap (≈ 2 months)
 
 Each phase ends with something demonstrable: a passing test suite, a report, or a screenshot for the README.
 
@@ -24,8 +24,8 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Full property entry in the app (stiffness, strengths, strain allowables, CTE, CME, thickness, density)
 - [x] Woven-fabric plies: warp/fill failure labels, weave drawn in the ply stack, fabric counted toward both directions in the 10% rule
 
-## Phase 0.4: Crago's CLS, homework coverage and results export ✅ (done)
-- [x] Renamed the app to Crago's CLS (Python package still `layuplab`; CLI also `crago-cls`)
+## Phase 0.4: Crago's CLA, homework coverage and results export ✅ (done)
+- [x] Renamed the app to Crago's CLA (Python package still `layuplab`; CLI also `crago-cla`)
 - [x] Notation: leading multipliers `2(45,0,-45)`, odd symmetric `os`, outer parentheses; shortest-code shorthand and 0/±45/90 family for any ply list
 - [x] AS4/3501-6 tape at −65 °F, RT and 250 °F dry; course CTE (α₁ = 0.4, α₂ = 15 µε/°F)
 - [x] Tools: micromechanics with Vf sensitivity, [Q̄] at any angle with orientation errors, stacking-order search for a D term, lightest-layup search (exhaustive; exact fast screen in the browser)
@@ -64,7 +64,10 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [ ] Hot/wet knockdowns of matrix-dominated properties (from the Environmental Effects notes)
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)
-- [ ] Geometry import for non-circular sections and other shapes (section file → running loads per station)
+- [x] CAD groundwork (v0.6): STL import, beam-axis detection, slicing into sections, wall mid-line and thickness, thin-walled section properties, general single-cell closed-section running loads and wall checks (CLI `section`)
+- [ ] STEP/IGES import (OpenCascade WebAssembly, occt-import-js) and STL import in the browser app, with a 3D view coloured by margin
+- [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
+- [ ] NASTRAN round trip: write PCOMP/MAT8 (.bdf) for PATRAN, read element forces back from .f06 for ply checks
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)
 
 ## Phase 4 (weeks 7–8): Verification and presentation

@@ -1,7 +1,7 @@
-"""Build the single-file Crago's CLS app: inlines CSS, fonts (base64 woff2), the shared material
+"""Build the single-file Crago's CLA app: inlines CSS, fonts (base64 woff2), the shared material
 library (layuplab/data/materials.json), engine.js, xlsx.js, f06.js and app.js.
 
-    python ui/build.py            -> ui/crago-cls.html and docs/index.html (GitHub Pages)
+    python ui/build.py            -> ui/crago-cla.html and docs/index.html (GitHub Pages)
 """
 import base64
 import json
@@ -31,7 +31,7 @@ def main() -> Path:
         assert "</script" not in js.lower(), "script must not contain a closing script tag"
     html = (html.replace("/*__STYLES__*/", css).replace("/*__LIBRARY__*/", library_js)
             .replace("/*__ENGINE__*/", engine).replace("/*__XLSX__*/", xlsx).replace("/*__F06__*/", f06).replace("/*__APP__*/", app))
-    out = HERE / "crago-cls.html"
+    out = HERE / "crago-cla.html"
     out.write_text(html, encoding="utf-8")
     # identical copy served by GitHub Pages (Settings > Pages > Deploy from branch: main, /docs)
     docs = HERE.parent / "docs"
