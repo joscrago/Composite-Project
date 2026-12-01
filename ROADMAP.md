@@ -65,7 +65,7 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)
 - [x] CAD groundwork (v0.6): STL import, beam-axis detection, slicing into sections, wall mid-line and thickness, thin-walled section properties, general single-cell closed-section running loads and wall checks (CLI `section`)
-- [ ] STEP/IGES import (OpenCascade WebAssembly, occt-import-js) and STL import in the browser app, with a 3D view coloured by margin
+- [x] CAD import in the app (v0.7): STL, STEP and IGES (OpenCascade WebAssembly, occt-import-js), sections shaded by R, a 3-D section view, a section .f06; STEP/IGES in the Python CLI through Node.js
 - [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
 - [ ] NASTRAN round trip: write PCOMP/MAT8 (.bdf) for PATRAN, read element forces back from .f06 for ply checks
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)

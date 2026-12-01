@@ -110,5 +110,71 @@ for (const T of REF.tube) {
   same(r.nPlies, REF.tube_lightest.n_plies, "tube lightest plies"); same(r.passing.map(c => c.notation), REF.tube_lightest.notation, "tube lightest layups");
   r.passing.forEach((c, i) => close(c.R, REF.tube_lightest.R[i], 1e-7, 0, `tube lightest R${i}`));
 }
-console.log(`${checks} checks, ${fails} failures across ${ref.length} cases`);
-process.exit(fails ? 1 : 0);
+// ---- CAD import (ui/src/cad.js against layuplab/cad.py)
+{
+  const fs = require("fs"), path = require("path"), CAD = require("../src/cad.js");
+  for (const C of REF.cad) {
+    const tag = `cad ${C.file}`, mesh = CAD.readSTL(fs.readFileSync(path.join(__dirname, "_cad", C.file)));
+    same(mesh.vertices.length, C.n_vertices, `${tag} vertices`); same(mesh.triangles.length, C.n_triangles, `${tag} triangles`);
+    let { origin, axis, length } = CAD.principalAxis(mesh);
+    if (C.root_at_end) { origin = origin.map((o, k) => o + length * axis[k]); axis = axis.map(x => -x); }
+    for (let k = 0; k < 3; k++) { close(axis[k], C.axis[k], 1e-9, 1, `${tag} axis${k}`); close(origin[k], C.origin[k], 1e-9, C.length, `${tag} origin${k}`); }
+    close(length, C.length, 1e-10, 0, `${tag} length`);
+    const lam = LL.fromNotation(C.layup, LL.LIBRARY[C.material]);
+    const res = CAD.sectionsAlong(mesh, [0, 0.3, 0.7, 1], C.mode, 180, { axis, origin, length });
+    for (let k = 0; k < 3; k++) { close(res.u[k], C.u[k], 1e-9, 1, `${tag} u${k}`); close(res.w[k], C.w[k], 1e-9, 1, `${tag} w${k}`); }
+    res.stations.forEach((st, i) => {
+      const R = C.stations[i], t2 = `${tag} station ${i}`;
+      close(st.x, R.x, 1e-12, 0, `${t2} x`); same(st.loops.length, R.n_loops, `${t2} loops`);
+      same(st.loops.map(l => l.length).sort((a, b) => a - b), R.loop_sizes.slice().sort((a, b) => a - b), `${t2} loop sizes`);
+      same(st.wall.mode, R.wall_mode, `${t2} wall mode`);
+      st.wall.midline.forEach((q, j) => { close(q[0], R.midline[j][0], 1e-9, C.length, `${t2} mid u${j}`); close(q[1], R.midline[j][1], 1e-9, C.length, `${t2} mid w${j}`); });
+      if (R.thickness) st.wall.thickness.forEach((t, j) => close(t, R.thickness[j], 1e-7, lam.h, `${t2} t${j}`)); else same(st.wall.thickness, null, `${t2} no thickness`);
+      const sec = CAD.thinWallSection(st.wall.midline, lam.h);
+      for (const k of ["perimeter", "enclosed", "area", "Iuu", "Iww", "J"]) close(sec[k], R[k], 1e-9, 0, `${t2} ${k}`);
+      close(sec.Iuw, R.Iuw, 1e-9, Math.sqrt(R.Iuu * R.Iww), `${t2} Iuw`);
+      close(sec.centroid[0], R.centroid[0], 1e-9, C.length, `${t2} cu`); close(sec.centroid[1], R.centroid[1], 1e-9, C.length, `${t2} cw`);
+      const loads = CAD.cantileverLoads(length, st.x, C.tip.P, C.tip.T, C.tip.Fu, C.tip.Fw);
+      const chk = CAD.checkSection(lam, sec, loads, { criterion: C.criterion }, C.dT, 0, 2);
+      const nmax = Math.max(...R.Nx.map(Math.abs), ...R.Nxy.map(Math.abs));
+      chk.Nx.forEach((v, j) => close(v, R.Nx[j], 1e-9, nmax, `${t2} Nx${j}`));
+      chk.Nxy.forEach((v, j) => close(v, R.Nxy[j], 1e-9, nmax, `${t2} Nxy${j}`));
+      chk.R.forEach((v, j) => close(v, R.R[j], 1e-6, 0, `${t2} R${j}`));
+      same(chk.critical, R.critical, `${t2} critical`); same(chk.mode, R.mode, `${t2} mode`); same(chk.plies, R.plies, `${t2} plies`);
+    });
+  }
+  // generated shapes and the STL writer round-trip
+  const tube = CAD.tubeMesh(203.2, 4.75488, 914.4, 90), back = CAD.readSTL(CAD.writeSTL(tube));
+  same(back.vertices.length, tube.vertices.length, "cad writeSTL round trip vertices"); same(back.triangles.length, tube.triangles.length, "cad writeSTL round trip triangles");
+  const pa = CAD.principalAxis(back); close(pa.length, 914.4, 1e-6, 0, "cad demo tube length"); close(Math.abs(pa.axis[0]), 1, 1e-9, 0, "cad demo tube axis");
+}
+// ---- STEP through OpenCascade (occt-import-js), when it is installed (CI installs it)
+async function stepChecks() {
+  let occtMod = null; try { occtMod = require("occt-import-js"); } catch (e) { console.log("occt-import-js not installed: STEP checks skipped (npm install occt-import-js)"); return; }
+  const fs = require("fs"), path = require("path"), CAD = require("../src/cad.js"), occt = await occtMod();
+  const fx = f => fs.readFileSync(path.join(__dirname, "fixtures", f)), IN = 25.4, LB = 4.4482216152605;
+  // true-cylinder tube in inches -> mm; section and first-ply R against the tube formulas
+  const tube = await CAD.readCAD("tube_in.step", fx("tube_in.step"), { occt });
+  same(tube.format, "STEP", "step format"); same(tube.unitsKnown, true, "step units known");
+  const b = CAD.boundsOf(tube.vertices);
+  [36 * IN, 8 * IN, 8 * IN].forEach((v, k) => close(b.size[k], v, 3e-4, 0, `step tube size ${k}`));
+  const lam = LL.fromNotation("[(0/±45/90)_2/(0/±45)_2/0_4]s", LL.LIBRARY["AS4/3501-6 tape (AE project)"]);
+  const part = CAD.checkPart(tube, lam, { P: 65000 * LB, T: 275000 * LB * IN, Fw: -8000 * LB }, { stations: [0, 0.5], settings: { criterion: "max_strain" } });
+  const st0 = part.stations[0], Rm = 4 * IN - lam.h / 2;
+  same(st0.wall.mode, "solid", "step tube wall mode"); close(st0.cadThickness.median, 0.1872 * IN, 2e-4, 0, "step tube wall");
+  close(st0.section.Iww, Math.PI * Rm ** 3 * lam.h, 2e-3, 0, "step tube Iww");
+  const ref = LL.checkTube(lam, { OD: 8 * IN, L: 36 * IN }, { T: 275000 * LB * IN, P: 65000 * LB, V: 8000 * LB }, { criterion: "max_strain" }, st0.x, 90);
+  close(part.critical.R, ref.critical.R, 5e-3, 0, "step tube critical R vs tube formulas"); same(part.critical.station, 0, "step tube critical station");
+  same(part.critical.mode, ref.critical.mode, "step tube mode");
+  // planar box spar in mm: same sections as the equivalent STL-style prism
+  const box = await CAD.readCAD("box_spar_mm.step", fx("box_spar_mm.step"), { occt });
+  const bb = CAD.boundsOf(box.vertices); [1219.2, 152.4, 76.2].forEach((v, k) => close(bb.size[k], v, 1e-9, 0, `step box size ${k}`));
+  const prism = CAD.prismMesh(CAD.rectLoop(152.4, 76.2, 1), CAD.rectLoop(152.4 - 9.5, 76.2 - 9.5, 1), 1219.2);
+  const s1 = CAD.sectionsAlong(box, [0.5], "auto", 400).stations[0], s2 = CAD.sectionsAlong(prism, [0.5], "auto", 400).stations[0];
+  const a1 = CAD.thinWallSection(s1.wall.midline, 4.75), a2 = CAD.thinWallSection(s2.wall.midline, 4.75);
+  for (const k of ["perimeter", "enclosed", "Iuu", "Iww", "J"]) close(a1[k], a2[k], 2e-3, 0, `step box ${k}`);
+}
+stepChecks().catch(e => { fails++; console.log("FAIL step checks", e.message); }).finally(() => {
+  console.log(`${checks} checks, ${fails} failures across ${ref.length} cases`);
+  process.exit(fails ? 1 : 0);
+});
