@@ -22,10 +22,11 @@
     SI: { stress: [1, "MPa"], modulus: [1e-3, "GPa"], length: [1, "mm"], force: [1, "N/mm"], moment: [1, "N·mm/mm"],
           cte: [1e6, "µε/°C"], dtemp: [1, "°C"], curv: [1, "1/mm"], Bu: [1, "N"], Du: [1, "N·mm"], temp: c => c, tempInv: c => c, tempUnit: "°C",
           ue: [1e6, "µε"], density: [1, "g/cm³"] },
-    US: { stress: [1 / 6.894757, "ksi"], modulus: [1 / 6894.757, "Msi"], length: [1 / 25.4, "in"], force: [1 / 0.1751268, "lbf/in"],
-          moment: [1 / 4.448222, "in·lbf/in"], cte: [1e6 * 5 / 9, "µε/°F"], dtemp: [9 / 5, "°F"], curv: [25.4, "1/in"],
-          Bu: [1 / 4.448222, "lbf"], Du: [1 / (4.448222 * 25.4), "lbf·in"], temp: c => c * 9 / 5 + 32, tempInv: f => (f - 32) * 5 / 9, tempUnit: "°F",
-          ue: [1e6, "µε"], density: [1 / 27.679905, "lb/in³"] },
+    // exact: 1 lbf = 4.4482216152605 N, 1 in = 25.4 mm, 1 lb = 453.59237 g
+    US: { stress: [645.16 / 4448.2216152605, "ksi"], modulus: [645.16 / 4448221.6152605, "Msi"], length: [1 / 25.4, "in"], force: [25.4 / 4.4482216152605, "lbf/in"],
+          moment: [1 / 4.4482216152605, "in·lbf/in"], cte: [1e6 * 5 / 9, "µε/°F"], dtemp: [9 / 5, "°F"], curv: [25.4, "1/in"],
+          Bu: [1 / 4.4482216152605, "lbf"], Du: [1 / (4.4482216152605 * 25.4), "lbf·in"], temp: c => c * 9 / 5 + 32, tempInv: f => (f - 32) * 5 / 9, tempUnit: "°F",
+          ue: [1e6, "µε"], density: [16.387064 / 453.59237, "lb/in³"] },
   };
   const U = () => UNITS[state.units];
 
@@ -68,7 +69,7 @@
   const mrow = (tag, key) => ({ tag, key, edits: null, custom: null });
   // Opens on the course material: AS4/3501-6 tape at its 0.0052 in reference thickness, US units,
   // Nx = 1000 lbf/in, Ny = 300 lbf/in, 350 °F cure, 70 °F service (stored internally in N/mm and °C).
-  const TAPE = "AS4/3501-6 tape (AE project)", CLOTH = "AS4/3501-6 cloth (AE project)", LBF_IN = 0.17512685;
+  const TAPE = "AS4/3501-6 tape (AE project)", CLOTH = "AS4/3501-6 cloth (AE project)", LBF_IN = 4.4482216152605 / 25.4;
   const DEFAULTS = { layup: "[0/±45/90]s", mats: [mrow("A", TAPE)], active: "A", N: [1000 * LBF_IN, 300 * LBF_IN, 0], M: [0, 0, 0], Tcure: (350 - 32) / 1.8, Tservice: (70 - 32) / 1.8,
     dC: 0, criterion: "hashin", degradation: 1e-6, f12: -0.5, units: "US", Qx: 10, Qy: 0, ilss: null, envPlane: "xy",
     stressAxes: "12", stressLoad: "applied", feEdge: "x" };

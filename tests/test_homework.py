@@ -17,7 +17,7 @@ from layuplab.micromechanics import property_estimates, sensitivity
 
 RT, COLD, HOT = ("AS4/3501-6 tape (AE project)", "AS4/3501-6 tape -65F dry (AE project)",
                  "AS4/3501-6 tape 250F dry (AE project)")
-LBF_IN, INLB_IN = 0.17512685, 4.448222
+LBF_IN, INLB_IN = 4.4482216152605 / 25.4, 4.4482216152605
 
 
 # ---------------------------------------------------------------- notation (HW set 1, Q6-7)

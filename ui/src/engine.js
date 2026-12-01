@@ -39,7 +39,7 @@
 
   // ------------------------------------------------------------------ materials
   // ---- material records (shared with Python: layuplab/data/materials.json) ----
-  const MSI = 6894.757, KSI = 6.894757, INCH = 25.4, LB_IN3 = 27.679905;
+  const LBF = 4.4482216152605, INCH = 25.4, KSI = 1000 * LBF / (INCH * INCH), MSI = 1000 * KSI, LB_IN3 = 453.59237 / 16.387064;   // exact definitions
   const TO_INT = { SI: { mod: 1000, str: 1, len: 1, cte: 1e-6, eps: 1e-6, rho: 1 },
                    US: { mod: MSI, str: KSI, len: INCH, cte: 1e-6 * 9 / 5, eps: 1e-6, rho: LB_IN3 } };
   const FIELD_KIND = { E1: "mod", E2: "mod", G12: "mod", Xt: "str", Xc: "str", Yt: "str", Yc: "str", S: "str", S23: "str",

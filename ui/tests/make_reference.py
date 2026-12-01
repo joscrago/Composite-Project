@@ -13,7 +13,7 @@ from layuplab.failure import CRITERIA  # noqa: E402
 CASES = [
     ("[0/±45/90]s", "T300/5208", (150, 50, 0), (0, 0, 0), -156),
     ("[0/±30/±60/90]s", "IM7/8552", (200, 0, 60), (0, 0, 0), -160),
-    ("[±22.5/0_2]s", "E-glass/epoxy", (0, 0, 0), (25 * 4.448222, 0, 0), -111),
+    ("[±22.5/0_2]s", "E-glass/epoxy", (0, 0, 0), (25 * 4.4482216152605, 0, 0), -111),
     ("[0/90]2s", "T300/5208", (100, 0, 0), (0, 0, 0), 0),
     ("[±45]2s", "AS/3501", (0, 0, 80), (0, 0, 0), -150),
     ("[±60/0]s", "Kevlar49/epoxy", (-50, 20, 0), (0, 0, 0), -100),
@@ -91,7 +91,7 @@ for lay, mat, term, mx in [("[0/45/-45/90/22.5/-22.5]s", "AS4/3501-6 tape (AE pr
     r = stacking_order_search(Laminate.from_notation(lay, mat), term, mx)
     order.append({"layup": lay, "material": mat, "term": term, "maximize": mx, "n_orders": r.n_orders, "n_ties": r.n_ties,
                   "best": r.best[0].value, "best_notation": r.best[0].notation, "worst": r.worst.value, "current": r.current})
-LBF, INLB = 0.17512685, 4.448222
+LBF, INLB = 4.4482216152605 / 25.4, 4.4482216152605
 lightest = []
 for mat, N, M, dT, crit, kw in [
         ("AS4/3501-6 tape (AE project)", (100 * LBF, -50 * LBF, 0), (25 * INLB, 0, 0), 0.0, "max_strain", dict(min_family=10)),
