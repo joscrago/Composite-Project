@@ -1,4 +1,4 @@
-/* NASTRAN/PATRAN-style .f06 writer for Crago's CLS (no dependencies).
+/* NASTRAN/PATRAN-style .f06 writer for Crago's CLA (no dependencies).
  *
  * LLF06.write(model) -> text laid out like an MSC Nastran .f06: page headers with carriage-control
  * characters, a sorted bulk data echo (MAT8 and PCOMP cards in small-field format), the equivalent
@@ -64,8 +64,8 @@
     let page = 0;
     const head = (sub) => {
       page++;
-      L.push("1    " + (model.title || "CRAGO'S CLS LAMINATE ANALYSIS").toUpperCase().padEnd(70).slice(0, 70) + date.padStart(20) + "  " +
-        (model.version || "CRAGO'S CLS").toUpperCase().slice(0, 16).padEnd(17) + "PAGE" + String(page).padStart(6));
+      L.push("1    " + (model.title || "CRAGO'S CLA COMPOSITE LAYER ANALYSIS").toUpperCase().padEnd(70).slice(0, 70) + date.padStart(20) + "  " +
+        (model.version || "CRAGO'S CLA").toUpperCase().slice(0, 16).padEnd(17) + "PAGE" + String(page).padStart(6));
       L.push("     " + (model.subtitle || "").toUpperCase().slice(0, 110));
       L.push("     " + (model.label || "").toUpperCase().slice(0, 110));
       if (sub) L.push("0" + ("SUBCASE " + sub).padStart(118));
@@ -74,7 +74,7 @@
     const center = t => " ".repeat(Math.max(1, Math.floor((120 - t.length) / 2))) + t;
     // ---- title page / notes
     head(null);
-    L.push(center("C R A G O ' S   C L S   -   N A S T R A N   S T Y L E   O U T P U T"), " ");
+    L.push(center("C R A G O ' S   C L A   -   N A S T R A N   S T Y L E   O U T P U T"), " ");
     for (const n of model.notes || []) L.push("     " + n.toUpperCase());
     L.push(" ", "     UNITS: " + (model.units || "").toUpperCase(), " ");
     // ---- bulk data echo
@@ -148,7 +148,7 @@
     L.push(" ");
     head(sc.id);
     L.push(center("S T R E N G T H   R A T I O S   F O R   L A Y E R E D   C O M P O S I T E   E L E M E N T S   ( Q U A D 4 )"));
-    L.push("     (CRAGO'S CLS: R = FACTOR ON THE MECHANICAL LOAD AT FAILURE WITH RESIDUAL STRESS HELD FIXED; MARGIN = R - 1)");
+    L.push("     (CRAGO'S CLA: R = FACTOR ON THE MECHANICAL LOAD AT FAILURE WITH RESIDUAL STRESS HELD FIXED; MARGIN = R - 1)");
     L.push("   ELEMENT  FAILURE    PLY   STRENGTH RATIO      MARGIN     MODE                              SURFACE");
     L.push("     ID      THEORY     ID");
     for (const el of elements) {

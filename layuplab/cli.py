@@ -13,7 +13,7 @@ Examples
   layuplab lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10
   layuplab tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
 
-`crago-cls` is the same program as `layuplab`.
+`crago-cla` is the same program as `layuplab`.
 """
 from __future__ import annotations
 
@@ -301,8 +301,8 @@ def _section(args) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="layuplab", description="Crago's CLS: composite laminate analysis (CLT + failure + cascade).")
-    p.add_argument("--version", action="version", version=f"layuplab {__version__}")
+    p = argparse.ArgumentParser(prog="crago-cla", description="Crago's CLA (Composite Layer Analysis): CLT, failure and cascade.")
+    p.add_argument("--version", action="version", version=f"Crago's CLA {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("analyze", help="analyze a laminate")

@@ -16,6 +16,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 layuplab = "layuplab.cli:main"
+crago-cla = "layuplab.cli:main"
 crago-cls = "layuplab.cli:main"
 
 [tool.setuptools.packages.find]

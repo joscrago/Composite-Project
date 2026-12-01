@@ -92,7 +92,7 @@ def read_stl(path) -> Mesh:
     return Mesh(verts, tris, name)
 
 
-def write_stl(path, vertices: np.ndarray, triangles: np.ndarray, name: str = "crago-cls", binary: bool = True):
+def write_stl(path, vertices: np.ndarray, triangles: np.ndarray, name: str = "crago-cla", binary: bool = True):
     """Write a triangle mesh as STL (used by the tests and for exporting generated shapes)."""
     v = vertices[triangles]                                           # (m, 3, 3)
     nrm = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])

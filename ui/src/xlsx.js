@@ -1,4 +1,4 @@
-/* Minimal .xlsx writer for Crago's CLS (no dependencies).
+/* Minimal .xlsx writer for Crago's CLA (no dependencies).
  *
  * LLXLSX.workbook(sheets, names) -> Uint8Array of a valid Office Open XML workbook.
  *   sheets: [{ name, rows: [[cell, ...], ...], widths: [chars, ...] }]

@@ -1,4 +1,4 @@
-/* Crago's CLS UI controller. Depends on window.LL (engine.js) and window.LLXLSX (xlsx.js). */
+/* Crago's CLA UI controller. Depends on window.LL (engine.js) and window.LLXLSX (xlsx.js). */
 (function () {
   "use strict";
   const LL = window.LL;
@@ -1254,7 +1254,7 @@
         const tag = TAGS.find(t => !rowOf(t)); if (!tag) { toast("All four material slots are in use. Remove one first."); return; }
         const base = matOf(state.mats[0]), name = `Micromechanics estimate, Vf = ${+(mid.Vf * 100).toFixed(2)}%`;
         const rec = LL.materialToRecord(Object.assign({}, base, { E1: mid.E1_rom, E2: mid.E2_ht, G12: mid.G12_ht, nu12: mid.nu12_rom, name, key: name, Vf: mid.Vf,
-          e1t: null, e1c: null, e2t: null, e2c: null, g12u: null, source: "Crago's CLS micromechanics tool (rule of mixtures E1 and nu12, Halpin-Tsai E2 and G12)",
+          e1t: null, e1c: null, e2t: null, e2c: null, g12u: null, source: "Crago's CLA micromechanics tool (rule of mixtures E1 and nu12, Halpin-Tsai E2 and G12)",
           note: `Strengths, CTE, CME and thickness copied from ${base.name}; check them before use.` }), "SI");
         state.mats.push({ tag, key: name, edits: null, custom: rec }); state.active = tag; renderMatRows(); schedule(0);
         toast(`Material ${tag} added. Its strengths come from material A; open Edit properties to change them.`);
@@ -1368,7 +1368,7 @@
       comparison: r.comparison, progressive: r.progressive && { fpf: r.progressive.fpf, ultimate: r.progressive.ultimate, reason: r.progressive.reason,
         events: r.progressive.events.map(e => ({ step: e.step, R: e.R, plies: e.plies, modes: e.modes, detail: e.detail, trigger: e.trigger, coupling: e.coupling, interfaces: e.interfaces })) },
       design: r.design };
-    download(`crago-cls_${slug()}.json`, JSON.stringify(out, (k, v) => clean(v), 2), "application/json");
+    download(`crago-cla_${slug()}.json`, JSON.stringify(out, (k, v) => clean(v), 2), "application/json");
   }
 
   // ---- workbook and MATLAB exports: one consistent unit set, so the matrices compose without conversion
@@ -1381,7 +1381,7 @@
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLS v0.5";
+  const VERSION = "Crago's CLA v0.6";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -1396,7 +1396,7 @@
     const now = new Date();
     const block = (title, M, unit, startRow) => [[Bd(`${title} (${unit})`)], ...M.map(row => [null, ...row])];
     // Summary
-    const summary = [[T("Crago's CLS: laminate analysis results")], [N(`${VERSION}, exported ${now.toLocaleString()}`)], [N(`Units: ${x.name}. Every sheet uses this one set, so the matrices can be multiplied together directly.`)], [],
+    const summary = [[T("Crago's CLA: laminate analysis results")], [N(`${VERSION}, exported ${now.toLocaleString()}`)], [N(`Units: ${x.name}. Every sheet uses this one set, so the matrices can be multiplied together directly.`)], [],
       [H("Input"), H("Value")],
       ["Stacking sequence (as typed)", state.layup], ["Expanded, ply 1 on top", lam.plies.map(p => LL.fmtAngle(p.angle) + (p.tag && p.tag !== "A" ? "@" + p.tag : "")).join("/")],
       ["Shorthand", short], ["Plies", lam.plies.length], [`Thickness (${u.len[1]})`, lam.h * u.len[0]],
@@ -1487,8 +1487,8 @@
       { name: "Materials", rows: matsSheet, widths: [34, 30, 30, 30, 30] }, { name: "Q and Qbar", rows: qs, widths: [28, 14, 10, 16, 16, 16, 16, 16, 16, 16, 16, 16] },
       { name: "ABD", rows: abd, widths: [44, 18, 18, 18, 18, 18, 18] }, { name: "Constants", rows: cons, widths: [40, 18, 18, 18] },
       { name: "Response", rows: resp, widths: wide }, { name: "Failure", rows: fail, widths: [22, 12, 12, 14, 14, 26, 10, 16] },
-      { name: "Progressive", rows: prog, widths: [14, 14, 14, 30, 24, 16, 16, 16, 16, 16, 16, 16, 16] }], names, { title: `Crago's CLS ${state.layup}`, creator: VERSION });
-    downloadBytes(`crago-cls_${slug()}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      { name: "Progressive", rows: prog, widths: [14, 14, 14, 30, 24, 16, 16, 16, 16, 16, 16, 16, 16] }], names, { title: `Crago's CLA ${state.layup}`, creator: VERSION });
+    downloadBytes(`crago-cla_${slug()}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   }
   function exportMatlab() {
     const { x, r, mats, fam, sc, ABDu, abdu, short } = resultsModel(), u = x;
@@ -1497,7 +1497,7 @@
     const vec = v => "[" + v.map(num).join(" ") + "]";
     const str = t => "'" + String(t).replace(/'/g, "''").replace(/[^\x20-\x7E]/g, ch => ({ "±": "+/-", "∓": "-/+", "°": "deg", "₂": "_2" }[ch] || "?")) + "'";
     const c = r.constants, th = r.thermal, ap = r.applied, pr = r.progressive, fpf = r.comparison[state.criterion];
-    const L = [`% Crago's CLS results for ${state.layup.replace(/[^\x20-\x7E]/g, "?")}`, `% ${VERSION}, exported ${new Date().toISOString()}`,
+    const L = [`% Crago's CLA results for ${state.layup.replace(/[^\x20-\x7E]/g, "?")}`, `% ${VERSION}, exported ${new Date().toISOString()}`,
       `% Units: ${x.name}. One consistent set, so e.g. cls.A == sum(Qbar*t) and [eps0; kappa] = cls.abd*[N; M].`, `% Run this file (or load it with run('...')) to create the struct cls.`, "",
       "cls = struct();", `cls.units = ${str(x.name)};`, `cls.layup = ${str(state.layup)};`, `cls.shorthand = ${str(short)};`,
       `cls.angles = ${vec(lam.plies.map(p => p.angle))};   % deg, ply 1 on top`, `cls.material_tag = ${str(lam.plies.map(p => p.tag || "A").join(""))};`,
@@ -1526,7 +1526,7 @@
       `cls.failure.fpf_R = ${num(fpf ? fpf.R : NaN)};`, `cls.failure.ultimate_R = ${num(pr ? pr.ultimate : NaN)};`];
     if (pr) pr.events.forEach((e, i) => L.push(`cls.events(${i + 1}).R = ${num(e.R)}; cls.events(${i + 1}).plies = ${vec(e.plies)}; cls.events(${i + 1}).mode = ${str(e.mode)};`,
       `cls.events(${i + 1}).A = ${mat(sc(e.A, u.Nr[0]))}; cls.events(${i + 1}).B = ${mat(sc(e.B, u.B[0]))}; cls.events(${i + 1}).D = ${mat(sc(e.D, u.D[0]))};`));
-    download(`crago_cls_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
+    download(`crago_cla_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
   }
 
   function tubeInputs() { const t = toolState.tube; return { geom: { OD: t.OD, L: t.L }, loads: { T: t.T, P: t.P, V: t.V }, x: t.x, n: t.n }; }
@@ -1615,11 +1615,11 @@
   function exportF06() {
     const { x, r, mats } = resultsModel(), base = f06Base(x, mats);
     const pr = r.progressive;
-    const model = Object.assign(base, { title: "CRAGO'S CLS LAMINATE ANALYSIS", version: VERSION.replace("Crago's CLS ", "CRAGO'S CLS "), subtitle: "LAMINATE " + state.layup.replace(/±/g, "+-").replace(/∓/g, "-+"),
+    const model = Object.assign(base, { title: "CRAGO'S CLA COMPOSITE LAYER ANALYSIS", version: VERSION.replace("Crago's CLA ", "CRAGO'S CLA "), subtitle: "LAMINATE " + state.layup.replace(/±/g, "+-").replace(/∓/g, "-+"),
       label: "SINGLE LAMINATE LOAD POINT", units: x.name, notes: f06Notes(x),
       subcase: { id: 1, elements: [{ eid: 1, label: "", F: state.N.map(v => v * x.Nr[0]), M: state.M.map(v => v * x.Mr[0]), Q: [0, 0], plies: f06Plies(r.applied, r.plyStrengths, x) }] },
       events: pr ? pr.events.map(e => ({ step: e.step, R: e.R, plies: e.plies, mode: e.detail || e.mode, trigger: e.trigger, Ex: e.after.Ex * x.stress[0], Ey: e.after.Ey * x.stress[0], Gxy: e.after.Gxy * x.stress[0] })) : [] });
-    download(`crago_cls_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+    download(`crago_cla_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
   }
   function exportTubeF06() {
     const t = toolState.tube; if (!lam) return; renderTube(); if (!t.result) return;
@@ -1631,7 +1631,7 @@
                F: [s.Nx * x.Nr[0], 0, s.Nxy * x.Nr[0]], M: [0, 0, 0], Q: [0, 0], plies: f06Plies(applied, ps, x) };
     });
     const c = r.critical;
-    const model = Object.assign(base, { title: "CRAGO'S CLS THIN-WALLED TUBE", version: VERSION.replace("Crago's CLS ", "CRAGO'S CLS "),
+    const model = Object.assign(base, { title: "CRAGO'S CLA THIN-WALLED TUBE", version: VERSION.replace("Crago's CLA ", "CRAGO'S CLA "),
       subtitle: `TUBE OD ${+(t.OD * x.len[0]).toPrecision(6)} L ${+(t.L * x.len[0]).toPrecision(6)} ${x.len[1]}; T ${+(t.T * x.D[0]).toPrecision(6)} ${x.D[1]}, P ${+(t.P * x.B[0]).toPrecision(6)} ${x.B[1]}, V ${+(t.V * x.B[0]).toPrecision(6)} ${x.B[1]}`,
       label: `STATION X = ${+(t.x * x.len[0]).toPrecision(6)} ${x.len[1]} FROM ROOT, ${r.stations.length} ELEMENTS AROUND THE CIRCUMFERENCE`, units: x.name,
       notes: f06Notes(x).concat([`Ply 1 is the outer surface; laminate x = tube axis, y = hoop; theta measured from the top (tension side for a downward tip load)`,
@@ -1641,7 +1641,7 @@
         `Critical element ${1001 + r.criticalIndex} (theta ${+c.theta.toFixed(3)} deg): strength ratio ${+c.R.toPrecision(6)}, margin ${isFinite(c.R) ? (c.R - 1).toFixed(4) : "inf"}, ${LL.modeLabel(c.mode, false)}`,
         "Running loads from thin-wall beam theory; shell buckling not included"]),
       subcase: { id: 1, elements } });
-    download(`crago_cls_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
+    download(`crago_cla_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
     toast("Tube .f06 written");
   }
   function downloadBytes(name, bytes, type) {
@@ -1652,7 +1652,7 @@
     const u = U(), rows = [["ply", "angle_deg", "material", "point", `z_${u.length[1]}`, `sx_${u.stress[1]}`, `sy`, `txy`, `s1_${u.stress[1]}`, "s2", "t12", "e1_ue", "e2_ue", "g12_ue", "R", "mode"]];
     res.applied.plies.forEach((p, k) => [0, 1, 2].forEach(q => rows.push([k + 1, p.angle, lam.plies[k].tag || "A", ["top", "mid", "bottom"][q], p.z[q] * u.length[0],
       ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_12[q].map(v => v * 1e6), res.plyStrengths[k].R, res.plyStrengths[k].mode])));
-    download(`crago-cls_${slug()}_plies.csv`, rows.map(r => r.map(v => (typeof v === "number" ? (isFinite(v) ? +v.toPrecision(8) : "inf") : v)).join(",")).join("\n"), "text/csv");
+    download(`crago-cla_${slug()}_plies.csv`, rows.map(r => r.map(v => (typeof v === "number" ? (isFinite(v) ? +v.toPrecision(8) : "inf") : v)).join(",")).join("\n"), "text/csv");
   }
   function printAll() {
     const prev = activeTab;
@@ -1737,6 +1737,6 @@
     if (!rowOf(state.active)) state.active = "A";
     buildSidebar(); renderInputs(); wire(); run();
   }
-  window.CragoCLSApp = window.LayupLabApp = { get state() { return state; }, get res() { return res; }, setScrub(R) { scrubR = R; renderHero(); updateSequenceCursor(); }, renderTab };
+  window.CragoCLAApp = window.CragoCLSApp = window.LayupLabApp = { get state() { return state; }, get res() { return res; }, setScrub(R) { scrubR = R; renderHero(); updateSequenceCursor(); }, renderTab };
   init();
 })();

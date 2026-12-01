@@ -1,4 +1,4 @@
-# Crago's CLS roadmap (≈ 2 months)
+# Crago's CLA (Composite Layer Analysis) roadmap (≈ 2 months)
 
 Each phase ends with something demonstrable: a passing test suite, a report, or a screenshot for the README.
 
@@ -24,8 +24,8 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Full property entry in the app (stiffness, strengths, strain allowables, CTE, CME, thickness, density)
 - [x] Woven-fabric plies: warp/fill failure labels, weave drawn in the ply stack, fabric counted toward both directions in the 10% rule
 
-## Phase 0.4: Crago's CLS, homework coverage and results export ✅ (done)
-- [x] Renamed the app to Crago's CLS (Python package still `layuplab`; CLI also `crago-cls`)
+## Phase 0.4: Crago's CLA, homework coverage and results export ✅ (done)
+- [x] Renamed the app to Crago's CLA (Python package still `layuplab`; CLI also `crago-cla`)
 - [x] Notation: leading multipliers `2(45,0,-45)`, odd symmetric `os`, outer parentheses; shortest-code shorthand and 0/±45/90 family for any ply list
 - [x] AS4/3501-6 tape at −65 °F, RT and 250 °F dry; course CTE (α₁ = 0.4, α₂ = 15 µε/°F)
 - [x] Tools: micromechanics with Vf sensitivity, [Q̄] at any angle with orientation errors, stacking-order search for a D term, lightest-layup search (exhaustive; exact fast screen in the browser)

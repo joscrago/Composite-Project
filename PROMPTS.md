@@ -1,6 +1,6 @@
 # AI development log
 
-This log documents how Crago's CLS (working name LayupLab) is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
+This log documents how Crago's CLA (Composite Layer Analysis; earlier names Crago's CLS and LayupLab) is built with an AI coding assistant (Claude): what was asked, what came back, and how it was verified. For a resume or interview, this file shows the prompting skill, not just the final code. Keep one entry per working session.
 
 ---
 
@@ -178,6 +178,21 @@ This log documents how Crago's CLS (working name LayupLab) is built with an AI c
 **Issues caught during review:**
 1. **Mirrored angle label in the tube module.** Deriving the general shear-flow signs showed that the tube's θ had been documented in the mirror direction. Every R and margin was unaffected, because the same set of (Nx, Nxy) pairs occurs around the tube; only the label changed. It is now "counter-clockwise looking at the tip end", consistent with the general solver.
 2. **Unit mix-up in the first CLI run.** The laminate thickness in mm was applied to geometry read in inches (wall shown as 3.434 in). The laminate check itself was already converted correctly; the display now converts too.
+
+---
+
+## Session 6b (2026-12-01): Final name
+
+**Prompt (verbatim):**
+> also we are going to finalize the title to be Crago's CLA, where the small section should read Composite Layer Analysis, in addition, I added a file in my Career folder called Composites Project that I would like to store some of the important data in
+
+**Delivered:**
+- **Renamed everywhere to Crago's CLA (Composite Layer Analysis):** the app header and title, reports, `.f06` headers, workbook and MATLAB exports, the CLI (`crago-cla`; `crago-cls` and `layuplab` still work), README and roadmap.
+- **New file name:** the built app is now `ui/crago-cla.html`.
+- **Kept for compatibility:** the Python package name and the browser storage keys, so saved materials and old links keep working.
+- **Session history:** earlier session entries keep the names that were current at the time.
+
+**Not finished:** saving the important data into the Career > Composites Project location. That folder is not connected to the session, and the request for Desktop access was blocked by an automatic permission check. Josh needs to connect the folder in the Claude desktop app.
 
 ---
 

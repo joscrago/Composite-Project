@@ -5,7 +5,7 @@ browser app. Users can add their own materials as JSON files (see ``material_fro
 in ``~/.layuplab/materials/``, in ``./materials/`` or in the folder named by the
 ``LAYUPLAB_MATERIALS`` environment variable.
 
-Internal unit system (used everywhere in Crago's CLS):
+Internal unit system (used everywhere in Crago's CLA):
     stress / modulus ............ MPa  (N/mm^2)
     length / thickness .......... mm
     force resultant N ........... N/mm

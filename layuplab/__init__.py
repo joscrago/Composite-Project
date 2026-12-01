@@ -1,2 +1,2 @@
-"""Crago's CLS (Python package `layuplab`): composite laminate analysis (CLT, hygrothermal, failure, progressive/cascade failure)."""
+"""Crago's CLA (Python package `layuplab`): composite laminate analysis (CLT, hygrothermal, failure, progressive/cascade failure)."""
 __version__ = "0.6.0"
