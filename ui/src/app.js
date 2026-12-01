@@ -1,4 +1,4 @@
-/* LayupLab UI controller. Depends on window.LL (engine.js). */
+/* Crago's CLS UI controller. Depends on window.LL (engine.js) and window.LLXLSX (xlsx.js). */
 (function () {
   "use strict";
   const LL = window.LL;
@@ -22,10 +22,11 @@
     SI: { stress: [1, "MPa"], modulus: [1e-3, "GPa"], length: [1, "mm"], force: [1, "N/mm"], moment: [1, "N·mm/mm"],
           cte: [1e6, "µε/°C"], dtemp: [1, "°C"], curv: [1, "1/mm"], Bu: [1, "N"], Du: [1, "N·mm"], temp: c => c, tempInv: c => c, tempUnit: "°C",
           ue: [1e6, "µε"], density: [1, "g/cm³"] },
-    US: { stress: [1 / 6.894757, "ksi"], modulus: [1 / 6894.757, "Msi"], length: [1 / 25.4, "in"], force: [1 / 0.1751268, "lbf/in"],
-          moment: [1 / 4.448222, "in·lbf/in"], cte: [1e6 * 5 / 9, "µε/°F"], dtemp: [9 / 5, "°F"], curv: [25.4, "1/in"],
-          Bu: [1 / 4.448222, "lbf"], Du: [1 / (4.448222 * 25.4), "lbf·in"], temp: c => c * 9 / 5 + 32, tempInv: f => (f - 32) * 5 / 9, tempUnit: "°F",
-          ue: [1e6, "µε"], density: [1 / 27.679905, "lb/in³"] },
+    // exact: 1 lbf = 4.4482216152605 N, 1 in = 25.4 mm, 1 lb = 453.59237 g
+    US: { stress: [645.16 / 4448.2216152605, "ksi"], modulus: [645.16 / 4448221.6152605, "Msi"], length: [1 / 25.4, "in"], force: [25.4 / 4.4482216152605, "lbf/in"],
+          moment: [1 / 4.4482216152605, "in·lbf/in"], cte: [1e6 * 5 / 9, "µε/°F"], dtemp: [9 / 5, "°F"], curv: [25.4, "1/in"],
+          Bu: [1 / 4.4482216152605, "lbf"], Du: [1 / (4.4482216152605 * 25.4), "lbf·in"], temp: c => c * 9 / 5 + 32, tempInv: f => (f - 32) * 5 / 9, tempUnit: "°F",
+          ue: [1e6, "µε"], density: [16.387064 / 453.59237, "lb/in³"] },
   };
   const U = () => UNITS[state.units];
 
@@ -68,11 +69,18 @@
   const mrow = (tag, key) => ({ tag, key, edits: null, custom: null });
   // Opens on the course material: AS4/3501-6 tape at its 0.0052 in reference thickness, US units,
   // Nx = 1000 lbf/in, Ny = 300 lbf/in, 350 °F cure, 70 °F service (stored internally in N/mm and °C).
-  const TAPE = "AS4/3501-6 tape (AE project)", CLOTH = "AS4/3501-6 cloth (AE project)", LBF_IN = 0.17512685;
+  const TAPE = "AS4/3501-6 tape (AE project)", CLOTH = "AS4/3501-6 cloth (AE project)", LBF_IN = 4.4482216152605 / 25.4;
   const DEFAULTS = { layup: "[0/±45/90]s", mats: [mrow("A", TAPE)], active: "A", N: [1000 * LBF_IN, 300 * LBF_IN, 0], M: [0, 0, 0], Tcure: (350 - 32) / 1.8, Tservice: (70 - 32) / 1.8,
     dC: 0, criterion: "hashin", degradation: 1e-6, f12: -0.5, units: "US", Qx: 10, Qy: 0, ilss: null, envPlane: "xy",
     stressAxes: "12", stressLoad: "applied", feEdge: "x" };
+  const INLB_IN = 4.4482216152605, F2C = f => (f - 32) / 1.8, COLD = "AS4/3501-6 tape -65F dry (AE project)", HOT = "AS4/3501-6 tape 250F dry (AE project)";
+  const HWLAY = "[0,45,-45,22.5,-22.5,90]s";
   const EXAMPLES = [
+    { name: "HW: [0/±45/±22.5/90]s, Nx = 500 lb/in, max stress (RT dry)", s: { layup: HWLAY, mats: [mrow("A", TAPE)], N: [500 * LBF_IN, 0, 0], M: [0, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_stress", units: "US" } },
+    { name: "HW: same laminate, Mx = 50 in·lb/in, max strain (RT dry)", s: { layup: HWLAY, mats: [mrow("A", TAPE)], N: [0, 0, 0], M: [50 * INLB_IN, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_strain", units: "US" } },
+    { name: "HW: -65 °F dry, 350 °F cure, Nx 1000 / Ny -540 / Mx 100, max strain", s: { layup: HWLAY, mats: [mrow("A", COLD)], N: [1000 * LBF_IN, -540 * LBF_IN, 0], M: [100 * INLB_IN, 0, 0], Tcure: F2C(350), Tservice: F2C(-65), criterion: "max_strain", units: "US" } },
+    { name: "HW: 250 °F dry, 350 °F cure, Nx 1000 / Ny -540 / Mx 100, max strain", s: { layup: HWLAY, mats: [mrow("A", HOT)], N: [1000 * LBF_IN, -540 * LBF_IN, 0], M: [100 * INLB_IN, 0, 0], Tcure: F2C(350), Tservice: F2C(250), criterion: "max_strain", units: "US" } },
+    { name: "HW: [45,-45,0,90]os, Nx 100 / Ny -50 / Mx 25, max strain (RT dry)", s: { layup: "[45,-45,0,90]os", mats: [mrow("A", TAPE)], N: [100 * LBF_IN, -50 * LBF_IN, 0], M: [25 * INLB_IN, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_strain", units: "US" } },
     { name: "AS4/3501-6 tape + cloth hybrid (RT dry)", s: { layup: "[45@B/0_3/45@B/90]s", mats: [mrow("A", TAPE), mrow("B", CLOTH)], N: [1500 * LBF_IN, 0, 600 * LBF_IN], M: [0, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_strain", units: "US" } },
     { name: "Quasi-isotropic, biaxial tension", s: { layup: "[0/±45/90]s", mats: [mrow("A", "T300/5208")], N: [150, 50, 0], M: [0, 0, 0], Tcure: 177, Tservice: 21, criterion: "hashin" } },
     { name: "IM7/8552 skin, axial + shear", s: { layup: "[0/±30/±60/90]s", mats: [mrow("A", "IM7/8552")], N: [200, 0, 60], M: [0, 0, 0], Tcure: 180, Tservice: 20, criterion: "tsai_wu" } },
@@ -130,7 +138,10 @@
 
   // ------------------------------------------------------------------ sidebar
   function buildSidebar() {
-    $("#example").innerHTML = `<option value="">Choose an example…</option>` + EXAMPLES.map((e, i) => `<option value="${i}">${esc(e.name)}</option>`).join("");
+    const opt = (e, i) => `<option value="${i}">${esc(e.name.replace(/^HW: /, ""))}</option>`;
+    $("#example").innerHTML = `<option value="">Choose an example…</option>` +
+      `<optgroup label="Course homework (AS4/3501-6)">${EXAMPLES.map((e, i) => (e.name.startsWith("HW: ") ? opt(e, i) : "")).join("")}</optgroup>` +
+      `<optgroup label="Other examples">${EXAMPLES.map((e, i) => (e.name.startsWith("HW: ") ? "" : opt(e, i))).join("")}</optgroup>`;
     const chips = [[0, "0"], [90, "90"], [22.5, "±22.5"], [30, "±30"], [45, "±45"], [60, "±60"]];
     $("#ply-chips").innerHTML = chips.map(([a, t]) => `<button class="chip" data-add="${t}" title="Add ${t}° ${t.startsWith("±") ? "pair" : "ply"}"><span class="sw" style="background:${famColor(a)}"></span>${t}°</button>`).join("");
     $("#criterion").innerHTML = LL.CRITERIA.map(c => `<option value="${c}">${LL.CRITERION_NAMES[c]}</option>`).join("");
@@ -406,7 +417,12 @@
       inp.classList.remove("invalid");
       const n = lamNew.plies.length, u = U(), mm = new Set(lamNew.plies.map(p => p.tag)).size > 1;
       const seq = lamNew.plies.map(p => LL.fmtAngle(p.angle) + (mm && p.tag !== "A" ? "@" + p.tag : "")).join("/");
-      st.innerHTML = `<b>${n} ${n === 1 ? "ply" : "plies"}</b>, ${fmt(lamNew.h * u.length[0], 4)} ${u.length[1]} thick: ${esc(seq)}`;
+      const fam = LL.laminateFamily(lamNew.plies.map(p => p.angle), lamNew.plies.map(p => LL.isFabric(p.mat)));
+      const short = LL.compactNotation(lamNew.plies.map(p => [p.angle, p.tag]));
+      const pc = v => (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1));
+      st.innerHTML = `<b>${n} ${n === 1 ? "ply" : "plies"}</b>, ${fmt(lamNew.h * u.length[0], 4)} ${u.length[1]} thick: ${esc(seq)}` +
+        `<span class="short-line">Shorthand <b>${esc(short)}</b>. Family 0/±45/90: <b>${pc(fam.p0)}/${pc(fam.p45)}/${pc(fam.p90)}</b>%` +
+        (fam.pOther > 0 ? ` (other angles ${pc(fam.pOther)}%)` : "") + `</span>`;
     } catch (e) {
       inp.classList.add("invalid");
       st.innerHTML = `<div class="error-text">${esc(e.message)}</div>`;
@@ -762,7 +778,8 @@
     $$(".tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     $$(".panel").forEach(p => (p.hidden = p.id !== "panel-" + tab));
     const fn = { sequence: tabSequence, stresses: tabStresses, properties: tabProperties, criteria: tabCriteria,
-                 envelope: tabEnvelope, interlaminar: tabInterlaminar, design: tabDesign }[tab];
+                 envelope: tabEnvelope, interlaminar: tabInterlaminar, design: tabDesign, tools: tabTools }[tab];
+    if (tab === "tools") { tabTools($("#panel-tools"), force); return; }
     if (res) fn($("#panel-" + tab), force);
   }
 
@@ -1118,6 +1135,208 @@
       <p class="footnote">Source: Joints notes ("a good start: 40% 0°, 50% ±45°, 10% 90°, e/D = 4–5").</p>`;
   }
 
+
+  // ------------------------------------------------------------------ tools tab
+  // Inputs live in toolState (internal SI units) so re-rendering after sidebar edits keeps them.
+  const toolState = {
+    micro: { E1f: 40 * 6894.757, E2f: null, G12f: 8 * 6894.757, nu12f: 0.35, Em: 0.5 * 6894.757, Gm: 0.2 * 6894.757, num: 0.3, Vf: 55, spread: 5 },
+    qbar: { tag: "A", angles: "0, 45, -45, 90, 22.5, -22.5", errors: "1.5, 3, 4.5" },
+    order: { term: "D66", maximize: true, result: null, error: "" },
+    light: { angles: { 0: true, 45: true, 90: true, 30: false, 60: false, 22.5: false, 15: false }, balanced: true, odd: true, rule10: true,
+             R: 1, maxPlies: 16, result: null, error: "", running: false, progress: "" },
+  };
+  let toolsUnits = null;
+  const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
+  function tabTools(el, force) {
+    if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
+    renderMicro(); renderQbar(); renderOrder(); renderLight();
+  }
+  function buildTools(el) {
+    const u = U(), mu = u.modulus, ms = toolState.micro;
+    const mf = (k, lab, unit, v, opt) => `<div class="field"><label for="tm-${k}">${lab}${unit ? ` <span class="unit">${unit}</span>` : ""}</label><input id="tm-${k}" data-k="${k}" type="number" step="any" value="${v == null ? "" : +(+v).toPrecision(6)}"${opt ? ' placeholder="optional"' : ""}></div>`;
+    const tagOpts = state.mats.map(r => `<option value="${r.tag}"${r.tag === toolState.qbar.tag ? " selected" : ""}>${r.tag}: ${esc(matOf(r).name)}</option>`).join("");
+    const L = toolState.light;
+    el.innerHTML = `<p class="lede">Calculators for the lamina and layup questions the main analysis doesn't answer directly. They use the units selected at the top of the page.</p>
+      <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
+        <div class="tool-in">
+          <fieldset><legend>Fiber</legend><div class="fields two">${mf("E1f", "E₁f", mu[1], ms.E1f * mu[0])}${mf("E2f", "E₂f", mu[1], ms.E2f == null ? null : ms.E2f * mu[0], true)}${mf("G12f", "G₁₂f", mu[1], ms.G12f * mu[0])}${mf("nu12f", "ν₁₂f", "", ms.nu12f)}</div></fieldset>
+          <fieldset><legend>Matrix</legend><div class="fields two">${mf("Em", "Em", mu[1], ms.Em * mu[0])}${mf("Gm", "Gm", mu[1], ms.Gm == null ? null : ms.Gm * mu[0], true)}${mf("num", "νm", "", ms.num)}</div></fieldset>
+          <fieldset><legend>Fiber volume</legend><div class="fields two">${mf("Vf", "Vf", "%", ms.Vf)}${mf("spread", "± spread", "%", ms.spread)}</div></fieldset>
+        </div>
+        <p class="hint">Leave E₂f blank for an isotropic fiber (E₂f = E₁f) and Gm blank to use Em / 2(1 + νm).</p>
+        <div id="tm-out"></div></div>
+      <div class="tool" id="tool-qbar"><h3>[Q] and [Q̄] at any angle, with orientation errors</h3>
+        <div class="fields three">
+          <div class="field"><label for="tq-tag">Material</label><select id="tq-tag">${tagOpts}</select></div>
+          <div class="field"><label for="tq-angles">Angles <span class="unit">deg</span></label><input id="tq-angles" value="${esc(toolState.qbar.angles)}"></div>
+          <div class="field"><label for="tq-errors">Orientation errors ± <span class="unit">deg</span></label><input id="tq-errors" value="${esc(toolState.qbar.errors)}" placeholder="optional"></div>
+        </div>
+        <div id="tq-out"></div></div>
+      <div class="tool" id="tool-order"><h3>Stacking order for a bending stiffness</h3>
+        <p class="hint">Tries every distinct order of the current laminate's plies (only the half-stack when it is symmetric, so it stays symmetric) and ranks them.</p>
+        <div class="fields three">
+          <div class="field"><label for="to-term">Stiffness term</label><select id="to-term">${["D11", "D22", "D12", "D66", "D16", "D26"].map(t => `<option${t === toolState.order.term ? " selected" : ""}>${t}</option>`).join("")}<option value="bend_twist"${toolState.order.term === "bend_twist" ? " selected" : ""}>|D16| + |D26|</option></select></div>
+          <div class="field"><label for="to-goal">Goal</label><select id="to-goal"><option value="max"${toolState.order.maximize ? " selected" : ""}>Largest</option><option value="min"${toolState.order.maximize ? "" : " selected"}>Smallest</option></select></div>
+          <div class="field field-btn"><button class="btn primary" id="to-run">Search orders</button></div>
+        </div>
+        <div id="to-out"></div></div>
+      <div class="tool" id="tool-light"><h3>Lightest layup for the current loads</h3>
+        <p class="hint">Finds the fewest plies of material A that carry the loads, temperatures and criterion set in the sidebar with first-ply failure R at or above the target. Every candidate layup is checked; none are guessed.</p>
+        <div class="tool-in">
+          <fieldset><legend>Angles</legend><div class="checks-row">${[0, 45, 90, 30, 60, 22.5, 15].map(a => `<label class="check"><input type="checkbox" data-ang="${a}"${L.angles[a] ? " checked" : ""}> ${a === 0 || a === 90 ? a : "±" + a}°</label>`).join("")}</div></fieldset>
+          <fieldset><legend>Rules</legend><div class="checks-row">
+            <label class="check"><input type="checkbox" id="tl-bal"${L.balanced ? " checked" : ""}> Balanced (±θ in pairs)</label>
+            <label class="check"><input type="checkbox" id="tl-odd"${L.odd ? " checked" : ""}> Allow a 0° or 90° mid-plane ply</label>
+            <label class="check"><input type="checkbox" id="tl-r10"${L.rule10 ? " checked" : ""}> 10% rule</label></div></fieldset>
+          <fieldset><legend>Target</legend><div class="fields two">
+            <div class="field"><label for="tl-R">Required R</label><input id="tl-R" type="number" step="0.1" min="0.1" value="${L.R}"></div>
+            <div class="field"><label for="tl-max">Most plies</label><input id="tl-max" type="number" step="1" min="2" max="60" value="${L.maxPlies}"></div></div></fieldset>
+        </div>
+        <div class="row-actions"><button class="btn primary" id="tl-run">Find lightest layup</button><span class="tool-progress" id="tl-progress" aria-live="polite"></span></div>
+        <div id="tl-out"></div></div>`;
+    el.dataset.built = "1";
+    // wiring
+    $$("#tool-micro input", el).forEach(i => i.addEventListener("input", () => {
+      const k = i.dataset.k, v = i.value.trim() === "" ? null : parseFloat(i.value);
+      if (["E1f", "E2f", "G12f", "Em", "Gm"].includes(k)) toolState.micro[k] = v == null ? null : v / U().modulus[0];
+      else toolState.micro[k] = v;
+      renderMicro();
+    }));
+    $("#tq-tag", el).addEventListener("change", e => { toolState.qbar.tag = e.target.value; renderQbar(); });
+    $("#tq-angles", el).addEventListener("input", e => { toolState.qbar.angles = e.target.value; renderQbar(); });
+    $("#tq-errors", el).addEventListener("input", e => { toolState.qbar.errors = e.target.value; renderQbar(); });
+    $("#to-term", el).addEventListener("change", e => { toolState.order.term = e.target.value; toolState.order.result = null; renderOrder(); });
+    $("#to-goal", el).addEventListener("change", e => { toolState.order.maximize = e.target.value === "max"; toolState.order.result = null; renderOrder(); });
+    $("#to-run", el).addEventListener("click", runOrder);
+    $$("[data-ang]", el).forEach(c => c.addEventListener("change", () => { L.angles[c.dataset.ang] = c.checked; }));
+    $("#tl-bal", el).addEventListener("change", e => (L.balanced = e.target.checked));
+    $("#tl-odd", el).addEventListener("change", e => (L.odd = e.target.checked));
+    $("#tl-r10", el).addEventListener("change", e => (L.rule10 = e.target.checked));
+    $("#tl-R", el).addEventListener("input", e => (L.R = parseFloat(e.target.value) || 1));
+    $("#tl-max", el).addEventListener("input", e => (L.maxPlies = Math.max(2, Math.min(60, parseInt(e.target.value, 10) || 16))));
+    $("#tl-run", el).addEventListener("click", runLight);
+    el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
+  }
+  function renderMicro() {
+    const out = $("#tm-out"); if (!out) return;
+    const m = toolState.micro, u = U();
+    try {
+      if (![m.E1f, m.G12f, m.nu12f, m.Em, m.num, m.Vf].every(v => v != null && isFinite(v))) throw new Error("Fill in the fiber and matrix properties and Vf.");
+      const vfs = m.spread ? [m.Vf - m.spread, m.Vf, m.Vf + m.spread] : [m.Vf];
+      if (vfs.some(v => v < 0 || v > 100)) throw new Error("Vf and the spread must stay between 0 and 100%.");
+      const rows = vfs.map(v => LL.propertyEstimates({ E1f: m.E1f, E2f: m.E2f, G12f: m.G12f, nu12f: m.nu12f, Em: m.Em, Gm: m.Gm, num: m.num, Vf: v / 100 }));
+      const names = [["E1_rom", "E₁", "rule of mixtures", true], ["nu12_rom", "ν₁₂", "rule of mixtures", false], ["E2_irom", "E₂", "inverse rule of mixtures", true],
+                     ["E2_ht", "E₂", "Halpin–Tsai, ξ = 2", true], ["G12_irom", "G₁₂", "inverse rule of mixtures", true], ["G12_ht", "G₁₂", "Halpin–Tsai, ξ = 1", true]];
+      const mid = rows[Math.floor(rows.length / 2)];
+      const cell = (r, k, isMod) => (isMod ? fmt(r[k] * u.modulus[0], 5) : fmt(r[k], 4));
+      const pct = (r, k) => { const d = 100 * (r[k] / mid[k] - 1); return `<span class="delta">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}%</span>`; };
+      out.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th class="l">Property</th><th class="l">Model</th>${rows.map(r => `<th>Vf = ${+(r.Vf * 100).toFixed(2)}%</th>`).join("")}</tr></thead><tbody>
+        ${names.map(([k, sym, model, isMod]) => `<tr><td class="l">${sym}${isMod ? ` <span class="unit">${u.modulus[1]}</span>` : ""}</td><td class="l">${model}</td>${rows.map(r => `<td>${cell(r, k, isMod)}${rows.length === 3 && r !== mid ? " " + pct(r, k) : ""}</td>`).join("")}</tr>`).join("")}
+        </tbody></table></div>
+        <p class="hint">E₂/Em = ${fmt(mid.E2_irom / m.Em, 4)} (inverse rule) and ${fmt(mid.E2_ht / m.Em, 4)} (Halpin–Tsai); G₁₂/Gm = ${fmt(mid.G12_irom / mid.Gm, 4)} and ${fmt(mid.G12_ht / mid.Gm, 4)}. Both stay above 1 whenever the fiber is stiffer than the matrix.</p>
+        <div class="row-actions"><button class="btn" id="tm-make">Make material from Vf = ${+(mid.Vf * 100).toFixed(2)}% (Halpin–Tsai E₂, G₁₂)</button></div>`;
+      $("#tm-make").onclick = () => {
+        const tag = TAGS.find(t => !rowOf(t)); if (!tag) { toast("All four material slots are in use. Remove one first."); return; }
+        const base = matOf(state.mats[0]), name = `Micromechanics estimate, Vf = ${+(mid.Vf * 100).toFixed(2)}%`;
+        const rec = LL.materialToRecord(Object.assign({}, base, { E1: mid.E1_rom, E2: mid.E2_ht, G12: mid.G12_ht, nu12: mid.nu12_rom, name, key: name, Vf: mid.Vf,
+          e1t: null, e1c: null, e2t: null, e2c: null, g12u: null, source: "Crago's CLS micromechanics tool (rule of mixtures E1 and nu12, Halpin-Tsai E2 and G12)",
+          note: `Strengths, CTE, CME and thickness copied from ${base.name}; check them before use.` }), "SI");
+        state.mats.push({ tag, key: name, edits: null, custom: rec }); state.active = tag; renderMatRows(); schedule(0);
+        toast(`Material ${tag} added. Its strengths come from material A; open Edit properties to change them.`);
+      };
+    } catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; }
+  }
+  function qbarFor(m, a) { const p = LL.makePly(a, m, m.t_ply); return { Q: p.Qbar, a: p.axy }; }
+  function renderQbar() {
+    const out = $("#tq-out"); if (!out) return;
+    const row = rowOf(toolState.qbar.tag) || state.mats[0], m = matOf(row), u = U(), f = u.modulus[0];
+    const angles = numList(toolState.qbar.angles), errs = numList(toolState.qbar.errors).filter(e => e > 0);
+    if (!angles.length) { out.innerHTML = `<p class="error-text">Type one or more angles, separated by commas or spaces.</p>`; return; }
+    const mat3 = Q => `<table class="matrix"><tbody>${Q.map(r => `<tr>${r.map(v => `<td>${fmt(v * f, 5)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const terms = [["Q̄₁₁", 0, 0], ["Q̄₂₂", 1, 1], ["Q̄₁₂", 0, 1], ["Q̄₆₆", 2, 2], ["Q̄₁₆", 0, 2], ["Q̄₂₆", 1, 2]];
+    let html = `<div class="qbar-grid"><div><h4>[Q] <span class="unit">${u.modulus[1]}</span></h4>${mat3(LL.makePly(0, m, m.t_ply).Q)}</div>` +
+      angles.map(a => { const q = qbarFor(m, a); return `<div><h4>[Q̄] at ${fmtA0(a)} <span class="unit">${u.modulus[1]}</span></h4>${mat3(q.Q)}
+        <p class="hint">αx, αy, αxy = ${fmt(q.a[0] * u.cte[0])}, ${fmt(q.a[1] * u.cte[0])}, ${fmt(q.a[2] * u.cte[0])} ${u.cte[1]}</p></div>`; }).join("") + `</div>`;
+    if (errs.length) {
+      html += `<h4>Orientation errors</h4><p class="hint">Change from the nominal angle. Q̄₁₆ and Q̄₂₆ are shown as absolute changes because they are zero at 0° and 90°.</p>` + angles.map(a => {
+        const q0 = qbarFor(m, a).Q;
+        const rowsH = errs.flatMap(e => [a - e, a + e]).sort((x, y) => x - y).map(b => { const q = qbarFor(m, b).Q;
+          return `<tr><td class="l">${fmtA0(+b.toFixed(6))}</td>${terms.map(([, i, j]) => { const d = q[i][j] - q0[i][j], rel = Math.abs(q0[i][j]) > 1e-9 * Math.abs(q0[0][0]);
+            return `<td>${fmt(q[i][j] * f, 5)} <span class="delta">${rel ? (d >= 0 ? "+" : "−") + Math.abs(100 * d / q0[i][j]).toFixed(2) + "%" : (d >= 0 ? "+" : "−") + fmt(Math.abs(d) * f, 3)}</span></td>`; }).join("")}</tr>`; }).join("");
+        return `<div class="tbl-wrap"><table><thead><tr><th class="l">Nominal ${fmtA0(a)}</th>${terms.map(t => `<th>${t[0]} <span class="unit">${u.modulus[1]}</span></th>`).join("")}</tr></thead><tbody>${rowsH}</tbody></table></div>`;
+      }).join("");
+    }
+    out.innerHTML = html;
+  }
+  function runOrder() {
+    const o = toolState.order; o.error = ""; o.result = null;
+    if (!lam) { o.error = "Enter a valid stacking sequence first."; renderOrder(); return; }
+    try { o.result = LL.stackingOrderSearch(lam, o.term, o.maximize); o.result.layup = state.layup; } catch (e) { o.error = e.message; }
+    renderOrder();
+  }
+  function renderOrder() {
+    const out = $("#to-out"); if (!out) return;
+    const o = toolState.order, r = o.result, u = U(), f = u.Du[0], lab = o.term === "bend_twist" ? "|D16| + |D26|" : o.term;
+    if (o.error) { out.innerHTML = `<p class="error-text">${esc(o.error)}</p>`; return; }
+    if (!r) { out.innerHTML = ""; return; }
+    const stale = r.layup !== state.layup ? `<p class="hint">These results are for ${esc(r.layup)}. Search again for the current layup.</p>` : "";
+    out.innerHTML = `${stale}<p>${r.nOrders.toLocaleString()} distinct orders searched (${r.symmetric ? "half-stack, kept symmetric" : "full stack"}). ${r.nTies > 1 ? `${r.nTies} orders share the ${o.maximize ? "largest" : "smallest"} value.` : ""}</p>
+      <div class="tbl-wrap"><table><thead><tr><th class="l">Rank</th><th class="l">Stacking sequence</th><th>${lab} <span class="unit">${u.Du[1]}</span></th><th>vs current</th><th></th></tr></thead><tbody>
+      ${r.best.map((c, i) => `<tr><td class="l">${i + 1}</td><td class="l"><b>${esc(c.notation)}</b></td><td>${fmt(c.value * f, 5)}</td><td>${r.current ? (c.value / r.current >= 1 ? "+" : "−") + Math.abs(100 * (c.value / r.current - 1)).toFixed(1) + "%" : "—"}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}
+      <tr class="muted"><td class="l">Current</td><td class="l">${esc(LL.compactNotation(lam.plies.map(p => [p.angle, p.tag])))}</td><td>${fmt(r.current * f, 5)}</td><td></td><td></td></tr>
+      <tr class="muted"><td class="l">Opposite extreme</td><td class="l">${esc(r.worst.notation)}</td><td>${fmt(r.worst.value * f, 5)}</td><td></td><td></td></tr>
+      </tbody></table></div>`;
+  }
+  let lightJob = null;
+  function runLight() {
+    const L = toolState.light;
+    if (L.running) { lightJob = null; L.running = false; L.progress = "Stopped."; renderLight(); return; }
+    L.error = ""; L.result = null;
+    const angles = Object.keys(L.angles).filter(a => L.angles[a]).map(Number);
+    if (!angles.length) { L.error = "Pick at least one angle."; renderLight(); return; }
+    if (!state.N.concat(state.M).some(x => x !== 0)) { L.error = "Set at least one load in the sidebar first."; renderLight(); return; }
+    const mat = matOf(state.mats[0]), load = { N: state.N.slice(), M: state.M.slice(), dT: dT(), dC: state.dC };
+    let it;
+    try { it = LL.lightestLayupSteps(mat, load, { criterion: state.criterion, f12: state.f12 },
+      { angles, balanced: L.balanced, allowOdd: L.odd, minFamily: L.rule10 ? 10 : 0, requiredR: L.R, maxPlies: L.maxPlies }); }
+    catch (e) { L.error = e.message; renderLight(); return; }
+    L.running = true; L.progress = "Searching…"; L.context = { criterion: state.criterion, mat: mat.name, R: L.R, rule10: L.rule10 };
+    const job = {}; lightJob = job; renderLight();
+    const step = () => {
+      if (lightJob !== job) return;
+      const t0 = performance.now();
+      try {
+        for (;;) {
+          const r = it.next();
+          if (r.done) { L.result = r.value; L.running = false; L.progress = ""; lightJob = null; renderLight(); return; }
+          L.progress = `Searching ${r.value.n} plies… ${r.value.evaluated.toLocaleString()} layups checked`;
+          if (performance.now() - t0 > 40) break;
+        }
+      } catch (e) { L.error = e.message; L.running = false; lightJob = null; renderLight(); return; }
+      const pg = $("#tl-progress"); if (pg) pg.textContent = L.progress;
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+  }
+  function renderLight() {
+    const out = $("#tl-out"), L = toolState.light; if (!out) return;
+    const btn = $("#tl-run"); if (btn) btn.textContent = L.running ? "Stop" : "Find lightest layup";
+    const pg = $("#tl-progress"); if (pg) pg.textContent = L.progress || "";
+    if (L.error) { out.innerHTML = `<p class="error-text">${esc(L.error)}</p>`; return; }
+    const r = L.result; if (!r) { out.innerHTML = ""; return; }
+    const crit = LL.CRITERION_NAMES[L.context.criterion] || L.context.criterion;
+    const best = Object.entries(r.bestByCount).map(([n, c]) => [+n, c]).sort((x, y) => x[0] - y[0]);
+    const note = r.inPlane ? `<p class="hint">There are no moments, so the stacking order cannot change R; one order of each ply mix is shown. Reorder it freely (±45 outside is usual practice).</p>` : "";
+    let head;
+    if (r.nPlies) head = `<p><b>${r.nPlies} plies</b> is the fewest that reach R ≥ ${L.context.R} under ${esc(crit)} with ${esc(L.context.mat)} (${r.evaluated.toLocaleString()} layups checked).</p>`;
+    else if (r.incomplete) head = `<p class="error-text">Stopped after ${r.evaluated.toLocaleString()} layups. Every layup up to ${r.searchedTo} plies was checked and none reached R ≥ ${L.context.R}. Use fewer angles or turn off "Allow a mid-plane ply" to search further.</p>`;
+    else head = `<p class="error-text">No layup up to ${toolState.light.maxPlies} plies reaches R ≥ ${L.context.R} (${r.evaluated.toLocaleString()} checked).${best.length && best[best.length - 1][1].R < 0.9 * L.context.R && best.length > 2 && best[best.length - 1][1].R <= best[best.length - 3][1].R * 1.02 ? " R stops improving as plies are added, which usually means residual thermal stress governs; check the cure and service temperatures." : ""}</p>`;
+    out.innerHTML = head + note + (r.passing.length ? `<div class="tbl-wrap"><table><thead><tr><th class="l">Stacking sequence</th><th>R</th><th class="l">Mode</th><th class="l">Critical plies</th><th class="l">Family 0/±45/90</th><th></th></tr></thead><tbody>
+      ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, false))}</td><td class="l">${c.critical.join(", ")}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}
+      </tbody></table></div>` : "") +
+      (best.length ? `<p class="hint">Best R at each ply count: ${best.map(([n, c]) => `${n}: ${fmtR(c.R)}`).join(", ")}.</p>` : "");
+  }
+
   // ------------------------------------------------------------------ export
   function download(name, text, type) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
@@ -1126,7 +1345,7 @@
   const slug = () => state.layup.replace(/[^\w±.+-]+/g, "_").replace(/±/g, "pm").slice(0, 40) || "laminate";
   function exportJSON() {
     const r = res, clean = v => (typeof v === "number" && !isFinite(v) ? null : v);
-    const out = { tool: "LayupLab v0.3 (browser)", units: "MPa, mm, N/mm, N*mm/mm, degC", layup: state.layup, angles: lam.plies.map(p => p.angle),
+    const out = { tool: VERSION + " (browser)", units: "MPa, mm, N/mm, N*mm/mm, degC", layup: state.layup, angles: lam.plies.map(p => p.angle),
       ply_materials: lam.plies.map(p => p.tag || "A"), materials: Object.fromEntries([...usedMaterials().entries()].map(([t, m]) => [t, LL.materialToRecord(m, "SI")])),
       load: { N: state.N, M: state.M, dT: dT(), dC: state.dC }, criterion: state.criterion, degradation: state.degradation,
       classification: r.cls, constants: r.constants, thermal: r.thermal, A: lam.A, B: lam.B, D: lam.D,
@@ -1134,13 +1353,175 @@
       comparison: r.comparison, progressive: r.progressive && { fpf: r.progressive.fpf, ultimate: r.progressive.ultimate, reason: r.progressive.reason,
         events: r.progressive.events.map(e => ({ step: e.step, R: e.R, plies: e.plies, modes: e.modes, detail: e.detail, trigger: e.trigger, coupling: e.coupling, interfaces: e.interfaces })) },
       design: r.design };
-    download(`layuplab_${slug()}.json`, JSON.stringify(out, (k, v) => clean(v), 2), "application/json");
+    download(`crago-cls_${slug()}.json`, JSON.stringify(out, (k, v) => clean(v), 2), "application/json");
+  }
+
+  // ---- workbook and MATLAB exports: one consistent unit set, so the matrices compose without conversion
+  // (A = Σ Q̄ t, {ε⁰; κ} = [abd]{N; M}, ...). SI: N, mm, MPa, °C.  US: lbf, in, psi, °F.
+  const LBF_ = 4.4482216152605, IN_ = 25.4;     // exact definitions: 1 lbf in N, 1 in in mm (psi = lbf/in², all factors derived from these)
+  const XU = {
+    SI: { name: "SI: N, mm, MPa, degC (strains in mm/mm)", stress: [1, "MPa"], len: [1, "mm"], Nr: [1, "N/mm"], Mr: [1, "N*mm/mm"], B: [1, "N"], D: [1, "N*mm"],
+          a: [1, "mm/N"], b: [1, "1/N"], d: [1, "1/(N*mm)"], curv: [1, "1/mm"], dT: [1, "degC"], cte: [1, "1/degC"], strain: "mm/mm", temp: c => c, tunit: "degC", dens: [1, "g/cm^3"] },
+    US: { name: "US: lbf, in, psi, degF (strains in in/in)", stress: [IN_ * IN_ / LBF_, "psi"], len: [1 / IN_, "in"], Nr: [IN_ / LBF_, "lbf/in"], Mr: [1 / LBF_, "in*lbf/in"],
+          B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
+          curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
+  };
+  const VERSION = "Crago's CLS v0.4";
+  function resultsModel() {
+    const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
+    const sc = (M, f) => M.map(row => row.map(v => v * f));
+    const ABDu = lam.ABD.map((row, i) => row.map((v, j) => v * (i < 3 && j < 3 ? x.Nr[0] : i >= 3 && j >= 3 ? x.D[0] : x.B[0])));
+    const abdu = lam.abd.map((row, i) => row.map((v, j) => v * (i < 3 && j < 3 ? x.a[0] : i >= 3 && j >= 3 ? x.d[0] : x.b[0])));
+    return { x, r, mats, fam, sc, ABDu, abdu, short: LL.compactNotation(lam.plies.map(p => [p.angle, p.tag])) };
+  }
+  function exportWorkbook() {
+    const { x, r, mats, fam, sc, ABDu, abdu, short } = resultsModel(), u = x;
+    const H = v => ({ v, style: "head" }), T = v => ({ v, style: "title" }), N = v => ({ v, style: "note" }), Bd = v => ({ v, style: "bold" });
+    const c = r.constants, th = r.thermal, ap = r.applied, rs = r.residual, pr = r.progressive, fpf = r.comparison[state.criterion];
+    const now = new Date();
+    const block = (title, M, unit, startRow) => [[Bd(`${title} (${unit})`)], ...M.map(row => [null, ...row])];
+    // Summary
+    const summary = [[T("Crago's CLS: laminate analysis results")], [N(`${VERSION}, exported ${now.toLocaleString()}`)], [N(`Units: ${x.name}. Every sheet uses this one set, so the matrices can be multiplied together directly.`)], [],
+      [H("Input"), H("Value")],
+      ["Stacking sequence (as typed)", state.layup], ["Expanded, ply 1 on top", lam.plies.map(p => LL.fmtAngle(p.angle) + (p.tag && p.tag !== "A" ? "@" + p.tag : "")).join("/")],
+      ["Shorthand", short], ["Plies", lam.plies.length], [`Thickness (${u.len[1]})`, lam.h * u.len[0]],
+      ["Family 0 / ±45 / 90 / other (%)", `${fam.p0.toFixed(2)} / ${fam.p45.toFixed(2)} / ${fam.p90.toFixed(2)} / ${fam.pOther.toFixed(2)}`],
+      ...[...mats.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([t, m]) => [`Material ${t}`, m.name]),
+      ...["Nx", "Ny", "Nxy"].map((k, i) => [`${k} (${u.Nr[1]})`, state.N[i] * u.Nr[0]]), ...["Mx", "My", "Mxy"].map((k, i) => [`${k} (${u.Mr[1]})`, state.M[i] * u.Mr[0]]),
+      [`Stress-free (cure) temperature (${u.tunit})`, u.temp(state.Tcure)], [`Service temperature (${u.tunit})`, u.temp(state.Tservice)], [`Delta T (${u.dT[1]})`, dT() * u.dT[0]],
+      ["Moisture change (mass fraction)", state.dC], ["Failure criterion", LL.CRITERION_NAMES[state.criterion]], ["Failed-ply stiffness factor", state.degradation], [],
+      [H("Result"), H("Value")], ["Laminate type", r.cls.family],
+      ["First-ply failure load factor R (applied load x R)", fpf ? fpf.R : null], ["Margin of safety R - 1", fpf && isFinite(fpf.R) ? fpf.R - 1 : null],
+      ["First-ply failure: plies", fpf ? fpf.plies.join(", ") : ""], ["First-ply failure: mode", fpf ? LL.modeLabel(fpf.mode, false) : ""], ["First-ply failure: surface", fpf ? fpf.location : ""],
+      ["Ultimate (last-ply) load factor", pr ? pr.ultimate : null],
+      [`Ex (${u.stress[1]})`, c.Ex * u.stress[0]], [`Ey (${u.stress[1]})`, c.Ey * u.stress[0]], [`Gxy (${u.stress[1]})`, c.Gxy * u.stress[0]], ["nu_xy", c.nuxy], ["nu_yx", c.nuyx],
+      [`alpha_x (${u.cte[1]})`, th.alpha_x * u.cte[0]], [`alpha_y (${u.cte[1]})`, th.alpha_y * u.cte[0]], [`alpha_xy (${u.cte[1]})`, th.alpha_xy * u.cte[0]], [],
+      [H("Sheet"), H("Contents")], ["Plies", "Angle, material, thickness, z of top / mid / bottom of each ply"], ["Materials", "Lamina properties of each material used"],
+      ["Q and Qbar", "[Q] of each material, [Qbar] and in-plane CTE of each ply"], ["ABD", "[A], [B], [D], the 6x6 [ABD] and its inverse [abd] (named ranges A_matrix, B_matrix, D_matrix, ABD, abd)"],
+      ["Constants", "In-plane and flexural engineering constants, thermal expansion, thermal and applied force/moment resultants"],
+      ["Response", "Mid-plane strains and curvatures; stresses and strains at top, mid and bottom of every ply (total, and residual alone)"],
+      ["Failure", "Strength ratio per ply for the selected criterion; first-ply failure by every criterion"], ["Progressive", "Each failure event: load factor, plies, mode, stiffness and [A], [B], [D] after the event"]];
+    // Plies
+    const plies = [[T("Plies")], [N("Ply 1 is on top; z is measured from the mid-plane, positive downward (course convention).")], [],
+      [H("Ply"), H("Angle (deg)"), H("Material"), H("Form"), H(`t (${u.len[1]})`), H(`z top (${u.len[1]})`), H(`z mid (${u.len[1]})`), H(`z bottom (${u.len[1]})`)],
+      ...lam.plies.map((p, k) => [k + 1, p.angle, p.tag || "A", LL.isFabric(p.mat) ? "fabric" : "UD tape", p.t * u.len[0], lam.z[k] * u.len[0], (lam.z[k] + lam.z[k + 1]) / 2 * u.len[0], lam.z[k + 1] * u.len[0]])];
+    // Materials
+    const mlist = [...mats.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    const mrowsDef = [["Name", m => m.name], ["Form", m => (LL.isFabric(m) ? "woven fabric (1 = warp, 2 = fill)" : "unidirectional tape")],
+      [`E1 (${u.stress[1]})`, m => m.E1 * u.stress[0]], [`E2 (${u.stress[1]})`, m => m.E2 * u.stress[0]], [`G12 (${u.stress[1]})`, m => m.G12 * u.stress[0]], ["nu12", m => m.nu12],
+      [`Xt (${u.stress[1]})`, m => m.Xt * u.stress[0]], [`Xc (${u.stress[1]})`, m => m.Xc * u.stress[0]], [`Yt (${u.stress[1]})`, m => m.Yt * u.stress[0]], [`Yc (${u.stress[1]})`, m => m.Yc * u.stress[0]], [`S12 (${u.stress[1]})`, m => m.S * u.stress[0]],
+      ...["e1t", "e1c", "e2t", "e2c", "g12u"].map(k => [`${k} strain allowable (${u.strain})`, m => (m[k] == null ? LL.strainAllowables(m)[k] : m[k])]),
+      [`alpha1 (${u.cte[1]})`, m => m.alpha1 * u.cte[0]], [`alpha2 (${u.cte[1]})`, m => m.alpha2 * u.cte[0]], ["beta1 (strain per mass fraction)", m => m.beta1], ["beta2", m => m.beta2],
+      [`Ply thickness (${u.len[1]})`, m => m.t_ply * u.len[0]], [`Density (${u.dens[1]})`, m => (m.density ? m.density * u.dens[0] : null)], ["Source", m => m.source || ""]];
+    const matsSheet = [[T("Materials")], [N("Strain allowables shown as strength / modulus when the material does not list its own.")], [],
+      [H("Property"), ...mlist.map(([t]) => H(`Material ${t}`))], ...mrowsDef.map(([lab, f]) => [lab, ...mlist.map(([, m]) => f(m))])];
+    // Q and Qbar
+    const qs = [[T("[Q] and [Qbar]")], [N(`Stiffness in ${u.stress[1]}. Qbar rows/columns are x, y, xy (engineering shear strain).`)], []];
+    mlist.forEach(([t, m]) => { qs.push(...block(`[Q] material ${t}`, sc(LL.makePly(0, m, m.t_ply).Q, u.stress[0]), u.stress[1]), []); });
+    qs.push([H("Ply"), H("Angle (deg)"), H("Material"), H("Qbar11"), H("Qbar12"), H("Qbar16"), H("Qbar22"), H("Qbar26"), H("Qbar66"), H(`alpha_x (${u.cte[1]})`), H("alpha_y"), H("alpha_xy")]);
+    lam.plies.forEach((p, k) => { const Q = p.Qbar, f = u.stress[0]; qs.push([k + 1, p.angle, p.tag || "A", Q[0][0] * f, Q[0][1] * f, Q[0][2] * f, Q[1][1] * f, Q[1][2] * f, Q[2][2] * f, ...p.axy.map(v => v * u.cte[0])]); });
+    qs.push([]); lam.plies.forEach((p, k) => qs.push(...block(`[Qbar] ply ${k + 1} at ${LL.fmtAngle(p.angle)} deg`, sc(p.Qbar, u.stress[0]), u.stress[1]), []));
+    // ABD (fixed layout so the defined names point at the right cells)
+    const abd = [[T("Laminate stiffness")], [N("{N; M} = [ABD] {eps0; kappa}  and  {eps0; kappa} = [abd] {N; M}. Rows and columns are x, y, xy.")], [],
+      [Bd(`[A] (${u.Nr[1]})`)], ...sc(lam.A, u.Nr[0]).map(row => [null, ...row]), [],
+      [Bd(`[B] (${u.B[1]})`)], ...sc(lam.B, u.B[0]).map(row => [null, ...row]), [],
+      [Bd(`[D] (${u.D[1]})`)], ...sc(lam.D, u.D[0]).map(row => [null, ...row]), [],
+      [Bd(`[ABD] 6x6 (A block ${u.Nr[1]}, B blocks ${u.B[1]}, D block ${u.D[1]})`)], ...ABDu.map(row => [null, ...row]), [],
+      [Bd(`[abd] = [ABD]^-1 (a block ${u.a[1]}, b blocks ${u.b[1]}, d block ${u.d[1]})`)], ...abdu.map(row => [null, ...row])];
+    const names = [{ name: "A_matrix", sheet: "ABD", ref: "$B$5:$D$7" }, { name: "B_matrix", sheet: "ABD", ref: "$B$10:$D$12" },
+      { name: "D_matrix", sheet: "ABD", ref: "$B$15:$D$17" }, { name: "ABD", sheet: "ABD", ref: "$B$20:$G$25" }, { name: "abd", sheet: "ABD", ref: "$B$28:$G$33" }];
+    // Constants
+    const cons = [[T("Engineering constants and thermal response")], [N("In-plane constants from [A]^-1 and flexural constants from [D]^-1, as in the course notes.")], [],
+      [H("Quantity"), H("Value"), H("Unit")],
+      ["Ex", c.Ex * u.stress[0], u.stress[1]], ["Ey", c.Ey * u.stress[0], u.stress[1]], ["Gxy", c.Gxy * u.stress[0], u.stress[1]], ["nu_xy", c.nuxy, ""], ["nu_yx", c.nuyx, ""],
+      ["eta_xy,x (shear-extension)", c.eta_xs, ""], ["eta_xy,y", c.eta_ys, ""], ["Ex flexural", c.Exf * u.stress[0], u.stress[1]], ["Ey flexural", c.Eyf * u.stress[0], u.stress[1]],
+      ["Gxy flexural", c.Gxyf * u.stress[0], u.stress[1]], ["nu_xy flexural", c.nuxyf, ""],
+      ["alpha_x", th.alpha_x * u.cte[0], u.cte[1]], ["alpha_y", th.alpha_y * u.cte[0], u.cte[1]], ["alpha_xy", th.alpha_xy * u.cte[0], u.cte[1]],
+      ["Free thermal curvature kappa_x per degree", th.kappa_x * u.curv[0] / u.dT[0], `${u.curv[1]} per ${u.dT[1]}`], ["kappa_y per degree", th.kappa_y * u.curv[0] / u.dT[0], ""], ["kappa_xy per degree", th.kappa_xy * u.curv[0] / u.dT[0], ""], [],
+      [H("Thermal resultants at this Delta T"), H("x"), H("y"), H("xy")], [`N_T (${u.Nr[1]})`, ...ap.NT.map(v => v * u.Nr[0])], [`M_T (${u.Mr[1]})`, ...ap.MT.map(v => v * u.Mr[0])]];
+    // Response
+    const resp = [[T("Laminate response")], [N("Applied = mechanical loads plus residual (thermal and moisture) effects at R = 1. Residual = Delta T and moisture alone. Ply stresses use mechanical strains.")], [],
+      [H(""), H("x"), H("y"), H("xy")],
+      [`Mid-plane strain eps0, applied (${u.strain})`, ...ap.eps0], [`Curvature kappa, applied (${u.curv[1]})`, ...ap.kappa.map(v => v * u.curv[0])],
+      [`Mid-plane strain eps0, residual only (${u.strain})`, ...rs.eps0], [`Curvature kappa, residual only (${u.curv[1]})`, ...rs.kappa.map(v => v * u.curv[0])], []];
+    const respHead = [H("Ply"), H("Angle"), H("Material"), H("Surface"), H(`z (${u.len[1]})`), H(`sigma_x (${u.stress[1]})`), H("sigma_y"), H("tau_xy"), H(`sigma_1 (${u.stress[1]})`), H("sigma_2"), H("tau_12"),
+      H(`eps_x total (${u.strain})`), H("eps_y total"), H("gamma_xy total"), H(`eps_1 mech (${u.strain})`), H("eps_2 mech"), H("gamma_12 mech")];
+    const plyRows = R => R.plies.flatMap((p, k) => [0, 1, 2].map(q => [k + 1, p.angle, lam.plies[k].tag || "A", ["top", "mid", "bottom"][q], p.z[q] * u.len[0],
+      ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_xy[q], ...p.strain_12[q]]));
+    resp.push([Bd("Applied (mechanical + residual)")], respHead, ...plyRows(ap), [], [Bd("Residual only (Delta T and moisture)")], respHead, ...plyRows(rs));
+    // Failure
+    const fail = [[T("Failure")], [N(`R scales the mechanical loads with residual stress held fixed; failure at load x R. Criterion: ${LL.CRITERION_NAMES[state.criterion]}.`)], [],
+      [H("Ply"), H("Angle"), H("Material"), H("R"), H("Margin R - 1"), H("Mode"), H("Surface"), H("Failure index at applied load")],
+      ...r.plyStrengths.map((p, k) => [p.ply, p.angle, lam.plies[k].tag || "A", p.R, isFinite(p.R) ? p.R - 1 : null, LL.modeLabel(p.mode, LL.isFabric(lam.plies[k].mat)), p.location, p.fi]), [],
+      [H("Criterion"), H("First-ply R"), H("Plies"), H("Mode"), H("Surface")],
+      ...LL.CRITERIA.map(k => { const q = r.comparison[k]; return [LL.CRITERION_NAMES[k], q.R, q.plies.join(", "), LL.modeLabel(q.mode, false), q.location]; })];
+    // Progressive
+    const prog = [[T("Progressive failure")]];
+    if (pr) {
+      prog.push([N(`Ply-discount analysis, ${LL.CRITERION_NAMES[pr.criterion]}. Stiffness columns are after each event. Ultimate R = ${isFinite(pr.ultimate) ? pr.ultimate : "none (no collapse)"}; ${pr.reason || ""}`)], [],
+        [H("Event"), H("R"), H("Plies"), H("Mode"), H("Trigger"), H(`Ex after (${u.stress[1]})`), H("Ey after"), H("Gxy after"), H("nu_xy after"), H("Ex before"), H("Ey before"), H("Gxy before"), H("nu_xy before")],
+        ...pr.events.map(e => [e.step, e.R, e.plies.join(", "), e.detail || e.mode, e.trigger, e.after.Ex * u.stress[0], e.after.Ey * u.stress[0], e.after.Gxy * u.stress[0], e.after.nuxy,
+          e.before.Ex * u.stress[0], e.before.Ey * u.stress[0], e.before.Gxy * u.stress[0], e.before.nuxy]), []);
+      pr.events.forEach(e => { if (!e.A) return;
+        prog.push([Bd(`After event ${e.step} (R = ${+e.R.toPrecision(6)}): [A] ${u.Nr[1]}, [B] ${u.B[1]}, [D] ${u.D[1]}`)],
+          ...[0, 1, 2].map(i => [null, ...e.A[i].map(v => v * u.Nr[0]), null, ...e.B[i].map(v => v * u.B[0]), null, ...e.D[i].map(v => v * u.D[0])]), []); });
+    } else prog.push([N("No mechanical load, so no progressive analysis.")]);
+    const wide = [34, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16];
+    const bytes = LLXLSX.workbook([
+      { name: "Summary", rows: summary, widths: [48, 40] }, { name: "Plies", rows: plies, widths: [8, 12, 10, 10, 14, 14, 14, 14] },
+      { name: "Materials", rows: matsSheet, widths: [34, 30, 30, 30, 30] }, { name: "Q and Qbar", rows: qs, widths: [28, 14, 10, 16, 16, 16, 16, 16, 16, 16, 16, 16] },
+      { name: "ABD", rows: abd, widths: [44, 18, 18, 18, 18, 18, 18] }, { name: "Constants", rows: cons, widths: [40, 18, 18, 18] },
+      { name: "Response", rows: resp, widths: wide }, { name: "Failure", rows: fail, widths: [22, 12, 12, 14, 14, 26, 10, 16] },
+      { name: "Progressive", rows: prog, widths: [14, 14, 14, 30, 24, 16, 16, 16, 16, 16, 16, 16, 16] }], names, { title: `Crago's CLS ${state.layup}`, creator: VERSION });
+    downloadBytes(`crago-cls_${slug()}.xlsx`, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  }
+  function exportMatlab() {
+    const { x, r, mats, fam, sc, ABDu, abdu, short } = resultsModel(), u = x;
+    const num = v => (v === null || v === undefined ? "NaN" : !isFinite(v) ? (Number.isNaN(v) ? "NaN" : v > 0 ? "Inf" : "-Inf") : String(v));
+    const mat = M => "[" + M.map(row => row.map(num).join(" ")).join("; ") + "]";
+    const vec = v => "[" + v.map(num).join(" ") + "]";
+    const str = t => "'" + String(t).replace(/'/g, "''").replace(/[^\x20-\x7E]/g, ch => ({ "±": "+/-", "∓": "-/+", "°": "deg", "₂": "_2" }[ch] || "?")) + "'";
+    const c = r.constants, th = r.thermal, ap = r.applied, pr = r.progressive, fpf = r.comparison[state.criterion];
+    const L = [`% Crago's CLS results for ${state.layup.replace(/[^\x20-\x7E]/g, "?")}`, `% ${VERSION}, exported ${new Date().toISOString()}`,
+      `% Units: ${x.name}. One consistent set, so e.g. cls.A == sum(Qbar*t) and [eps0; kappa] = cls.abd*[N; M].`, `% Run this file (or load it with run('...')) to create the struct cls.`, "",
+      "cls = struct();", `cls.units = ${str(x.name)};`, `cls.layup = ${str(state.layup)};`, `cls.shorthand = ${str(short)};`,
+      `cls.angles = ${vec(lam.plies.map(p => p.angle))};   % deg, ply 1 on top`, `cls.material_tag = ${str(lam.plies.map(p => p.tag || "A").join(""))};`,
+      `cls.t = ${vec(lam.plies.map(p => p.t * u.len[0]))};   % ${u.len[1]}`, `cls.z = ${vec(lam.z.map(v => v * u.len[0]))};   % ${u.len[1]}, ply interfaces from top (z positive down)`,
+      `cls.h = ${num(lam.h * u.len[0])};`, `cls.family = ${vec([fam.p0, fam.p45, fam.p90, fam.pOther])};   % percent 0, +/-45, 90, other`, "",
+      `cls.A = ${mat(sc(lam.A, u.Nr[0]))};   % ${u.Nr[1]}`, `cls.B = ${mat(sc(lam.B, u.B[0]))};   % ${u.B[1]}`, `cls.D = ${mat(sc(lam.D, u.D[0]))};   % ${u.D[1]}`,
+      `cls.ABD = ${mat(ABDu)};`, `cls.abd = ${mat(abdu)};   % inverse of ABD`, "",
+      `cls.Qbar = zeros(3,3,${lam.plies.length});   % ${u.stress[1]}`, ...lam.plies.map((p, k) => `cls.Qbar(:,:,${k + 1}) = ${mat(sc(p.Qbar, u.stress[0]))};`),
+      `cls.alpha_xy_ply = ${mat(lam.plies.map(p => p.axy.map(v => v * u.cte[0])))};   % ${u.cte[1]}, one row per ply`, "",
+      ...[...mats.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).flatMap(([t, m]) => [`cls.material.${t}.name = ${str(m.name)};`,
+        `cls.material.${t}.Q = ${mat(sc(LL.makePly(0, m, m.t_ply).Q, u.stress[0]))};   % ${u.stress[1]}`,
+        `cls.material.${t}.E1 = ${num(m.E1 * u.stress[0])}; cls.material.${t}.E2 = ${num(m.E2 * u.stress[0])}; cls.material.${t}.G12 = ${num(m.G12 * u.stress[0])}; cls.material.${t}.nu12 = ${num(m.nu12)};`,
+        `cls.material.${t}.strength = ${vec([m.Xt, m.Xc, m.Yt, m.Yc, m.S].map(v => v * u.stress[0]))};   % Xt Xc Yt Yc S12, ${u.stress[1]}`,
+        `cls.material.${t}.alpha12 = ${vec([m.alpha1, m.alpha2].map(v => v * u.cte[0]))};   % ${u.cte[1]}`]), "",
+      `cls.constants = struct('Ex', ${num(c.Ex * u.stress[0])}, 'Ey', ${num(c.Ey * u.stress[0])}, 'Gxy', ${num(c.Gxy * u.stress[0])}, 'nuxy', ${num(c.nuxy)}, 'nuyx', ${num(c.nuyx)}, ...`,
+      `    'Exf', ${num(c.Exf * u.stress[0])}, 'Eyf', ${num(c.Eyf * u.stress[0])}, 'Gxyf', ${num(c.Gxyf * u.stress[0])}, 'nuxyf', ${num(c.nuxyf)});`,
+      `cls.alpha = ${vec([th.alpha_x, th.alpha_y, th.alpha_xy].map(v => v * u.cte[0]))};   % ${u.cte[1]}`, "",
+      `cls.load.N = ${vec(state.N.map(v => v * u.Nr[0]))};   % ${u.Nr[1]}`, `cls.load.M = ${vec(state.M.map(v => v * u.Mr[0]))};   % ${u.Mr[1]}`,
+      `cls.load.dT = ${num(dT() * u.dT[0])};   % ${u.dT[1]}`, `cls.load.dC = ${num(state.dC)};`,
+      `cls.NT = ${vec(ap.NT.map(v => v * u.Nr[0]))}; cls.MT = ${vec(ap.MT.map(v => v * u.Mr[0]))};`,
+      `cls.eps0 = ${vec(ap.eps0)};   % applied incl. residual`, `cls.kappa = ${vec(ap.kappa.map(v => v * u.curv[0]))};   % ${u.curv[1]}`, "",
+      `% ply results: (ply, surface 1=top 2=mid 3=bottom, component)`,
+      `cls.stress_xy = zeros(${lam.plies.length},3,3); cls.stress_12 = cls.stress_xy; cls.strain_xy = cls.stress_xy; cls.strain_12 = cls.stress_xy;`,
+      ...ap.plies.flatMap((p, k) => [0, 1, 2].map(q => `cls.stress_xy(${k + 1},${q + 1},:) = ${vec(p.stress_xy[q].map(v => v * u.stress[0]))}; cls.stress_12(${k + 1},${q + 1},:) = ${vec(p.stress_12[q].map(v => v * u.stress[0]))}; cls.strain_xy(${k + 1},${q + 1},:) = ${vec(p.strain_xy[q])}; cls.strain_12(${k + 1},${q + 1},:) = ${vec(p.strain_12[q])};`)), "",
+      `cls.failure.criterion = ${str(state.criterion)};`, `cls.failure.R_ply = ${vec(r.plyStrengths.map(p => p.R))};`,
+      `cls.failure.fpf_R = ${num(fpf ? fpf.R : NaN)};`, `cls.failure.ultimate_R = ${num(pr ? pr.ultimate : NaN)};`];
+    if (pr) pr.events.forEach((e, i) => L.push(`cls.events(${i + 1}).R = ${num(e.R)}; cls.events(${i + 1}).plies = ${vec(e.plies)}; cls.events(${i + 1}).mode = ${str(e.mode)};`,
+      `cls.events(${i + 1}).A = ${mat(sc(e.A, u.Nr[0]))}; cls.events(${i + 1}).B = ${mat(sc(e.B, u.B[0]))}; cls.events(${i + 1}).D = ${mat(sc(e.D, u.D[0]))};`));
+    download(`crago_cls_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
+  }
+  function downloadBytes(name, bytes, type) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   function exportCSV() {
     const u = U(), rows = [["ply", "angle_deg", "material", "point", `z_${u.length[1]}`, `sx_${u.stress[1]}`, `sy`, `txy`, `s1_${u.stress[1]}`, "s2", "t12", "e1_ue", "e2_ue", "g12_ue", "R", "mode"]];
     res.applied.plies.forEach((p, k) => [0, 1, 2].forEach(q => rows.push([k + 1, p.angle, lam.plies[k].tag || "A", ["top", "mid", "bottom"][q], p.z[q] * u.length[0],
       ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_12[q].map(v => v * 1e6), res.plyStrengths[k].R, res.plyStrengths[k].mode])));
-    download(`layuplab_${slug()}_plies.csv`, rows.map(r => r.map(v => (typeof v === "number" ? (isFinite(v) ? +v.toPrecision(8) : "inf") : v)).join(",")).join("\n"), "text/csv");
+    download(`crago-cls_${slug()}_plies.csv`, rows.map(r => r.map(v => (typeof v === "number" ? (isFinite(v) ? +v.toPrecision(8) : "inf") : v)).join(",")).join("\n"), "text/csv");
   }
   function printAll() {
     const prev = activeTab;
@@ -1215,7 +1596,7 @@
     $("#export-btn").addEventListener("click", e => { e.stopPropagation(); const o = !menu.classList.contains("open"); menu.classList.toggle("open", o); $("#export-btn").setAttribute("aria-expanded", String(o)); });
     document.addEventListener("click", () => menu.classList.remove("open"));
     $$("[data-export]").forEach(b => b.addEventListener("click", () => { menu.classList.remove("open"); if (!res) return;
-      ({ json: exportJSON, csv: exportCSV, print: printAll })[b.dataset.export](); }));
+      ({ xlsx: exportWorkbook, matlab: exportMatlab, json: exportJSON, csv: exportCSV, print: printAll })[b.dataset.export](); }));
     window.addEventListener("keydown", e => { if (e.key === "Escape") menu.classList.remove("open"); });
   }
 
@@ -1225,6 +1606,6 @@
     if (!rowOf(state.active)) state.active = "A";
     buildSidebar(); renderInputs(); wire(); run();
   }
-  window.LayupLabApp = { get state() { return state; }, get res() { return res; }, setScrub(R) { scrubR = R; renderHero(); updateSequenceCursor(); }, renderTab };
+  window.CragoCLSApp = window.LayupLabApp = { get state() { return state; }, get res() { return res; }, setScrub(R) { scrubR = R; renderHero(); updateSequenceCursor(); }, renderTab };
   init();
 })();

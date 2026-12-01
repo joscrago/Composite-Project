@@ -13,7 +13,7 @@ from layuplab.failure import CRITERIA  # noqa: E402
 CASES = [
     ("[0/±45/90]s", "T300/5208", (150, 50, 0), (0, 0, 0), -156),
     ("[0/±30/±60/90]s", "IM7/8552", (200, 0, 60), (0, 0, 0), -160),
-    ("[±22.5/0_2]s", "E-glass/epoxy", (0, 0, 0), (25 * 4.448222, 0, 0), -111),
+    ("[±22.5/0_2]s", "E-glass/epoxy", (0, 0, 0), (25 * 4.4482216152605, 0, 0), -111),
     ("[0/90]2s", "T300/5208", (100, 0, 0), (0, 0, 0), 0),
     ("[±45]2s", "AS/3501", (0, 0, 80), (0, 0, 0), -150),
     ("[±60/0]s", "Kevlar49/epoxy", (-50, 20, 0), (0, 0, 0), -100),
@@ -68,5 +68,45 @@ lib = {k: {f: getattr(m, f) for f in ("E1", "E2", "G12", "nu12", "Xt", "Xc", "Yt
                                       "e2c", "g12u", "alpha1", "alpha2", "beta1", "beta2", "t_ply", "density", "form",
                                       "category")}
        for k, m in LIBRARY.items()}
-Path(__file__).with_name("reference.json").write_text(json.dumps({"cases": out, "library": lib}))
-print(f"wrote {len(out)} reference cases and {len(lib)} library materials")
+# ---- notation, shorthand and family
+from layuplab.layup import compact_notation, laminate_family, parse_layup  # noqa: E402
+from layuplab.micromechanics import property_estimates  # noqa: E402
+from layuplab.design import lightest_layup, stacking_order_search  # noqa: E402
+
+codes = ["[-/+45, 90, +/-45, 0]os", "[2(45,0,-45),90_2,-45,0_2,45]s", "[45,-45,0,90]os", "([0,45,-45,22.5,-22.5,90]s)",
+         "[45,-45,0,0,-45,45,90,45,-45,0,0,-45,45]", "[45,0,-45,90,45,0,-45,90,90,-45,0,45,90,-45,0,45]", "0_4",
+         "[(0/90)_2/±45]s", "[0/±30/±60/90]s", "[±22.5/0_2]s", "[0/90]3", "[±45/±45/0/90/0]os", "[30/-60/15]",
+         "[45/0/-45/90]3", "[0_2/90_2]"]
+notation = [{"code": c, "angles": parse_layup(c), "short": compact_notation(parse_layup(c)),
+             "family": laminate_family(parse_layup(c))} for c in codes]
+micro = [dict(inp, **property_estimates(**inp)) for inp in (
+    dict(E1f=40, G12f=8, nu12f=0.35, Em=0.5, num=0.3, Gm=0.2, Vf=v) for v in (0.5, 0.55, 0.6))]
+micro.append(dict(dict(E1f=230e3, G12f=15e3, nu12f=0.2, Em=3.5e3, num=0.35, Vf=0.6, E2f=15e3),
+                  **property_estimates(E1f=230e3, G12f=15e3, nu12f=0.2, Em=3.5e3, num=0.35, Vf=0.6, E2f=15e3)))
+order = []
+for lay, mat, term, mx in [("[0/45/-45/90/22.5/-22.5]s", "AS4/3501-6 tape (AE project)", "D66", True),
+                           ("[0/45/-45/90/22.5/-22.5]s", "AS4/3501-6 tape (AE project)", "D11", False),
+                           ("[0_2/±45/90]s", "T300/5208", "bend_twist", False),
+                           ("[0/±45/90]os", "IM7/8552", "D22", True)]:
+    r = stacking_order_search(Laminate.from_notation(lay, mat), term, mx)
+    order.append({"layup": lay, "material": mat, "term": term, "maximize": mx, "n_orders": r.n_orders, "n_ties": r.n_ties,
+                  "best": r.best[0].value, "best_notation": r.best[0].notation, "worst": r.worst.value, "current": r.current})
+LBF, INLB = 4.4482216152605 / 25.4, 4.4482216152605
+lightest = []
+for mat, N, M, dT, crit, kw in [
+        ("AS4/3501-6 tape (AE project)", (100 * LBF, -50 * LBF, 0), (25 * INLB, 0, 0), 0.0, "max_strain", dict(min_family=10)),
+        ("AS4/3501-6 tape (AE project)", (100 * LBF, -50 * LBF, 0), (25 * INLB, 0, 0), 0.0, "max_strain", {}),
+        ("AS4/3501-6 tape (AE project)", (3000 * LBF, 1000 * LBF, 1500 * LBF), (0, 0, 0), 0.0, "max_strain",
+         dict(min_family=10, max_plies=40, angles=(0, 30, 45, 60, 90))),
+        ("T300/5208", (300.0, 0, 80.0), (0, 0, 0), -150.0, "hashin", dict(min_family=10, max_plies=30)),
+        ("IM7/8552", (100.0, 0, 0), (60.0, 0, 0), 0.0, "tsai_wu", dict(min_family=10, max_plies=14))]:
+    r = lightest_layup(mat, LoadCase(N=N, M=M, dT=dT), Settings(crit), **kw)
+    lightest.append({"material": mat, "N": N, "M": M, "dT": dT, "criterion": crit,
+                     "opts": {k: (list(v) if isinstance(v, tuple) else v) for k, v in kw.items()},
+                     "n_plies": r.n_plies, "R": [c.R for c in r.passing], "notation": [c.notation for c in r.passing],
+                     "best_by_count": {str(n): c.R for n, c in r.best_by_count.items()}})
+
+Path(__file__).with_name("reference.json").write_text(json.dumps({"cases": out, "library": lib, "notation": notation,
+                                                                  "micro": micro, "order": order, "lightest": lightest}))
+print(f"wrote {len(out)} reference cases, {len(lib)} library materials, {len(notation)} notation, "
+      f"{len(micro)} micromechanics, {len(order)} order and {len(lightest)} lightest-layup checks")

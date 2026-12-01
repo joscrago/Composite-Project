@@ -15,7 +15,7 @@ import numpy as np  # noqa: E402
 from . import __version__  # noqa: E402
 from .analysis import AnalysisResult  # noqa: E402
 from .failure import CRITERION_NAMES, MODE_NAMES, mode_label  # noqa: E402
-from .layup import format_layup  # noqa: E402
+from .layup import compact_notation, format_layup, laminate_family  # noqa: E402
 from .materials import LB_IN3, Units  # noqa: E402
 
 # Reference palette (dataviz skill, light mode)
@@ -296,7 +296,7 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
     crit_name = CRITERION_NAMES[st.criterion]
     E = []
     E.append(f"<h1>{html.escape(title or 'Laminate analysis report')}</h1>")
-    E.append(f'<p class="sub">LayupLab v{__version__} · {datetime.now():%Y-%m-%d %H:%M} · '
+    E.append(f'<p class="sub">Crago\'s CLS v{__version__} · {datetime.now():%Y-%m-%d %H:%M} · '
              f'Classical Laminate Theory with hygrothermal residual stress and progressive ply-discount failure</p>')
 
     # ---------------- summary cards
@@ -509,8 +509,11 @@ def to_html(res: AnalysisResult, units: Units | None = None, title: str | None =
              "</ul>")
     body = "\n".join(E)
     return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
-            f"content='width=device-width,initial-scale=1'><title>{html.escape(title or 'LayupLab report')}</title>"
+            f"content='width=device-width,initial-scale=1'><title>{html.escape(title or DEFAULT_TITLE)}</title>"
             f"<style>{CSS}</style></head><body><main>{body}</main></body></html>")
+
+
+DEFAULT_TITLE = "Crago's CLS report"
 
 
 def _materials_str(lam) -> str:
@@ -529,7 +532,11 @@ def to_text(res: AnalysisResult, units: Units | None = None) -> str:
     lam = res.laminate; cls = res.classification; c = res.constants
     sf, su = u.stress; mf, mu = u.modulus; lf, lu = u.length; cf, cu = u.cte
     L = []
-    L.append(f"LayupLab v{__version__}  |  {lam.notation}  ->  [{format_layup(lam.angles)}]")
+    L.append(f"Crago's CLS v{__version__}  |  {lam.notation}  ->  [{format_layup(lam.angles)}]")
+    fam = laminate_family(lam.angles, [p.material.is_fabric for p in lam.plies])
+    L.append(f"Shorthand: {compact_notation([(p.angle, p.tag) for p in lam.plies])}   "
+             f"family 0/±45/90 = {fam['0']:.1f}/{fam['45']:.1f}/{fam['90']:.1f} %"
+             + (f" (other angles {fam['other']:.1f} %)" if fam["other"] else ""))
     L.append(f"Material: {_materials_str(lam)}   plies: {cls['n_plies']}   h = {_fmt(lam.h * lf)} {lu}")
     L.append("Flags: " + ", ".join(k for k in ("symmetric", "balanced", "quasi_isotropic", "cross_ply", "angle_ply") if cls[k]))
     for w in cls["warnings"]:

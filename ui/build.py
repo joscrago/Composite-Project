@@ -1,7 +1,7 @@
-"""Build the single-file LayupLab app: inlines CSS, fonts (base64 woff2), the shared material
-library (layuplab/data/materials.json), engine.js and app.js.
+"""Build the single-file Crago's CLS app: inlines CSS, fonts (base64 woff2), the shared material
+library (layuplab/data/materials.json), engine.js, xlsx.js and app.js.
 
-    python ui/build.py            -> ui/layuplab.html and docs/index.html (GitHub Pages)
+    python ui/build.py            -> ui/crago-cls.html and docs/index.html (GitHub Pages)
 """
 import base64
 import json
@@ -25,11 +25,12 @@ def main() -> Path:
     library_js = "window.LL_LIBRARY_DATA = " + json.dumps(json.loads(library), ensure_ascii=False, separators=(",", ":")) + ";"
     engine = (SRC / "engine.js").read_text(encoding="utf-8")
     app = (SRC / "app.js").read_text(encoding="utf-8")
-    for js in (library_js, engine, app):
+    xlsx = (SRC / "xlsx.js").read_text(encoding="utf-8")
+    for js in (library_js, engine, xlsx, app):
         assert "</script" not in js.lower(), "script must not contain a closing script tag"
     html = (html.replace("/*__STYLES__*/", css).replace("/*__LIBRARY__*/", library_js)
-            .replace("/*__ENGINE__*/", engine).replace("/*__APP__*/", app))
-    out = HERE / "layuplab.html"
+            .replace("/*__ENGINE__*/", engine).replace("/*__XLSX__*/", xlsx).replace("/*__APP__*/", app))
+    out = HERE / "crago-cls.html"
     out.write_text(html, encoding="utf-8")
     # identical copy served by GitHub Pages (Settings > Pages > Deploy from branch: main, /docs)
     docs = HERE.parent / "docs"

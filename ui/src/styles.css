@@ -1,4 +1,4 @@
-/* LayupLab UI — drafting-sheet chrome, one carbon hero panel. */
+/* Crago's CLS UI — drafting-sheet chrome, one carbon hero panel. */
 :root {
   --paper: #eef1f4;
   --sheet: #ffffff;
@@ -368,3 +368,25 @@ tr.crit td { background: #fff7f2; }
   .tbl-wrap { overflow: visible; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---- shorthand line under the stacking sequence */
+.short-line { display: block; margin-top: 3px; color: var(--ink-2, #4a5568); }
+.short-line b { font-weight: 600; color: var(--ink, #1a202c); }
+
+/* ---- tools tab */
+.tool { border-top: 1px solid var(--rule); padding: 18px 0 8px; }
+.tool:first-of-type { border-top: 0; }
+.tool h3 { margin-top: 0; }
+.tool h4 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+.tool-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 18px; margin-bottom: 6px; }
+.tool fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tool legend { font-size: 12px; font-weight: 600; color: var(--ink-2, #4a5568); padding: 0; margin-bottom: 6px; }
+.fields.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; margin-bottom: 8px; }
+.field-btn { display: flex; align-items: flex-end; }
+.checks-row { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.tool-progress { font-size: 13px; color: var(--ink-2, #4a5568); margin-left: 12px; }
+.qbar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 20px; }
+.qbar-grid .matrix td { font-variant-numeric: tabular-nums; }
+.delta { font-size: 11px; color: var(--ink-3, #718096); margin-left: 4px; white-space: nowrap; }
+tr.muted td { color: var(--ink-3, #718096); }
+@media print { #panel-tools { display: none !important; } }

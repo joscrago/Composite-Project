@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LayupLab — composite laminate analysis</title>
+<title>Crago's CLS — composite laminate analysis</title>
 <meta name="description" content="Classical Laminate Theory, thermal residual stress, ply failure criteria and progressive (cascade) failure in the browser.">
 <style>/*__STYLES__*/</style>
 </head>
@@ -15,7 +15,7 @@
       <path d="M2 10 L13 15 L24 10 L13 5 Z" fill="#f47230" opacity=".9"/>
       <path d="M2 6 L13 11 L24 6 L13 1 Z" fill="#257de0"/>
     </svg>
-    <h1>LayupLab</h1><span class="sep"></span><p>Composite laminate analysis</p>
+    <h1>Crago’s CLS</h1><span class="sep"></span><p>Composite laminate analysis</p>
   </div>
   <div class="tb-group">
     <label class="tb-label" for="example">Example</label>
@@ -29,6 +29,8 @@
     <div class="menu" id="export-menu">
       <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export</button>
       <div class="menu-list" role="menu">
+        <button role="menuitem" data-export="xlsx">Results workbook (Excel)<small>ABD and its inverse, Q, Q̄, z, ply stresses and strains, failure and every event</small></button>
+        <button role="menuitem" data-export="matlab">MATLAB / Octave script (.m)<small>The same values as variables in a struct named cls</small></button>
         <button role="menuitem" data-export="json">Results (JSON)<small>Everything computed, internal SI units</small></button>
         <button role="menuitem" data-export="csv">Ply stresses (CSV)<small>Top, mid and bottom of every ply</small></button>
         <button role="menuitem" data-export="print">Print or save as PDF<small>All tabs on one report</small></button>
@@ -49,7 +51,7 @@
         <button class="link-btn" id="undo-ply">Remove last ply</button>
         <button class="link-btn" id="clear-plies">Clear</button>
       </div>
-      <p class="hint">Write it the way you would on paper: <b>±45</b>, subscripts like <b>0_2</b> or <b>0₂</b>, groups <b>(0/90)_2</b>, <b>2s</b>, and <b>90bar</b> for a single mid-plane ply.</p>
+      <p class="hint">Write it the way you would on paper: <b>±45</b> or <b>+/-45</b>, commas or slashes, subscripts like <b>0_2</b> or <b>0₂</b>, groups <b>(0/90)_2</b> or <b>2(45,0,-45)</b>, <b>2s</b>, and <b>os</b> (or <b>90bar</b>) when the last ply is a single mid-plane ply.</p>
     </section>
 
     <section class="group">
@@ -128,6 +130,7 @@
       <button class="tab" role="tab" data-tab="envelope" aria-selected="false">Envelope</button>
       <button class="tab" role="tab" data-tab="interlaminar" aria-selected="false">Interlaminar</button>
       <button class="tab" role="tab" data-tab="design" aria-selected="false">Design checks</button>
+      <button class="tab" role="tab" data-tab="tools" aria-selected="false">Tools</button>
     </nav>
     <section class="panel" id="panel-sequence" role="tabpanel"></section>
     <section class="panel" id="panel-stresses" role="tabpanel" hidden></section>
@@ -136,8 +139,9 @@
     <section class="panel" id="panel-envelope" role="tabpanel" hidden></section>
     <section class="panel" id="panel-interlaminar" role="tabpanel" hidden></section>
     <section class="panel" id="panel-design" role="tabpanel" hidden></section>
+    <section class="panel" id="panel-tools" role="tabpanel" hidden></section>
     <p class="footnote">Classical Laminate Theory (plane stress per ply, perfect bonding) with linear hygrothermal residual stress and ply-discount progressive failure.
-      Library materials are typical published values for coursework and preliminary design, not design allowables. LayupLab v0.3.</p>
+      Library materials are typical published values for coursework and preliminary design, not design allowables. Crago’s CLS v0.4, by Josh Crago.</p>
   </main>
 </div>
 <dialog class="mat-dialog" id="mat-dialog" aria-labelledby="md-title">
@@ -173,6 +177,7 @@
 <div class="toast" id="toast" role="status"></div>
 <script>/*__LIBRARY__*/</script>
 <script>/*__ENGINE__*/</script>
+<script>/*__XLSX__*/</script>
 <script>/*__APP__*/</script>
 </body>
 </html>

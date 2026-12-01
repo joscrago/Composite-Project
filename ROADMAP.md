@@ -1,4 +1,4 @@
-# LayupLab roadmap (≈ 2 months)
+# Crago's CLS roadmap (≈ 2 months)
 
 Each phase ends with something demonstrable: a passing test suite, a report, or a screenshot for the README.
 
@@ -24,10 +24,19 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Full property entry in the app (stiffness, strengths, strain allowables, CTE, CME, thickness, density)
 - [x] Woven-fabric plies: warp/fill failure labels, weave drawn in the ply stack, fabric counted toward both directions in the 10% rule
 
+## Phase 0.4: Crago's CLS, homework coverage and results export ✅ (done)
+- [x] Renamed the app to Crago's CLS (Python package still `layuplab`; CLI also `crago-cls`)
+- [x] Notation: leading multipliers `2(45,0,-45)`, odd symmetric `os`, outer parentheses; shortest-code shorthand and 0/±45/90 family for any ply list
+- [x] AS4/3501-6 tape at −65 °F, RT and 250 °F dry; course CTE (α₁ = 0.4, α₂ = 15 µε/°F)
+- [x] Tools: micromechanics with Vf sensitivity, [Q̄] at any angle with orientation errors, stacking-order search for a D term, lightest-layup search (exhaustive; exact fast screen in the browser)
+- [x] Results workbook (Excel, 9 sheets, named ABD ranges) and MATLAB/Octave script, one consistent unit set
+- [x] Homework problems in the Example menu; homework regression tests
+
 ## Design project: AS4/3501-6 cantilever tube (due 2026-12-10)
 - [ ] Tube module: running loads N and M around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; check every station with the laminate tools
 - [ ] Shell buckling (torsion, axial, bending) with the knockdown factors used in class
 - [ ] Region sizing and ply drops along the length; minimum gauge and drop rules from class
+- [ ] Multi-region laminate table (HW7 style): guide laminate, ply drops between regions, family targets with tolerances, border checks
 - [ ] Mass and margin summary for the write-up
 - [ ] Confirm the cloth ply thickness (0.0077 in assumed) and densities with the course data
 

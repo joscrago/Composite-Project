@@ -65,5 +65,31 @@ for (const c of ref) {
   const fe = LL.freeEdgeIndicator(lam, r, 1), feMax = Math.max(...c.free_edge.map(Math.abs), 1e-12);
   fe.forEach((x, i) => close(x.M, c.free_edge[i], 1e-8, feMax, `${tag} freeEdge ${i}`));
 }
+// ---- notation, shorthand, family
+for (const n of REF.notation) {
+  same(LL.parseLayup(n.code), n.angles, `parse ${n.code}`);
+  same(LL.compactNotation(LL.parseLayup(n.code)), n.short, `shorthand ${n.code}`);
+  const f = LL.laminateFamily(LL.parseLayup(n.code));
+  close(f.p0, n.family["0"], 1e-12, 100, `family0 ${n.code}`); close(f.p45, n.family["45"], 1e-12, 100, `family45 ${n.code}`);
+  close(f.p90, n.family["90"], 1e-12, 100, `family90 ${n.code}`); close(f.pOther, n.family.other, 1e-12, 100, `familyOther ${n.code}`);
+}
+for (const mc of REF.micro) {
+  const r = LL.propertyEstimates(mc);
+  for (const k of ["E1_rom", "nu12_rom", "E2_irom", "E2_ht", "G12_irom", "G12_ht"]) close(r[k], mc[k], 1e-12, 0, `micro ${k} Vf=${mc.Vf}`);
+}
+for (const o of REF.order) {
+  const r = LL.stackingOrderSearch(LL.fromNotation(o.layup, LL.LIBRARY[o.material]), o.term, o.maximize);
+  same(r.nOrders, o.n_orders, `order ${o.layup} ${o.term} count`); same(r.nTies, o.n_ties, `order ${o.layup} ${o.term} ties`);
+  close(r.best[0].value, o.best, 1e-10, 0, `order ${o.layup} ${o.term} best`); close(r.worst.value, o.worst, 1e-10, 0, `order ${o.layup} ${o.term} worst`);
+  close(r.current, o.current, 1e-10, 0, `order ${o.layup} ${o.term} current`); same(r.best[0].notation, o.best_notation, `order ${o.layup} ${o.term} notation`);
+}
+for (const L of REF.lightest) {
+  const op = L.opts, opts = { minFamily: op.min_family || 0, maxPlies: op.max_plies || 16, angles: op.angles || [0, 45, 90] };
+  const r = LL.lightestLayup(LL.LIBRARY[L.material], { N: L.N, M: L.M, dT: L.dT, dC: 0 }, { criterion: L.criterion }, opts);
+  const tag = `lightest ${L.material} ${L.criterion} N=${L.N.map(x => x.toFixed(1))}`;
+  same(r.nPlies, L.n_plies, `${tag} plies`); same(r.passing.map(c => c.notation), L.notation, `${tag} layups`);
+  r.passing.forEach((c, i) => close(c.R, L.R[i], 1e-7, 0, `${tag} R${i}`));
+  for (const [n, R] of Object.entries(L.best_by_count)) close(r.bestByCount[n] ? r.bestByCount[n].R : NaN, R, 1e-6, 0, `${tag} best@${n}`);
+}
 console.log(`${checks} checks, ${fails} failures across ${ref.length} cases`);
 process.exit(fails ? 1 : 0);
