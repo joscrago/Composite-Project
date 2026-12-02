@@ -21,6 +21,10 @@
   --radius-s: 2px; --radius-m: 2px;
   --sans: "Plex Sans CLA", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --cond: "Plex Sans Cond CLA", "IBM Plex Sans Condensed", "Arial Narrow", "Plex Sans CLA", sans-serif;
+  /* brand type: the wordmark (Red Hat Display / Text) and the startup screen (Bodoni Moda) */
+  --display: "Red Hat Display CLA", "Red Hat Display", var(--sans);
+  --display-text: "Red Hat Text CLA", "Red Hat Text", var(--sans);
+  --serif: "Bodoni Moda CLA", "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif;
   color-scheme: light;
   font-size: var(--fs);
 }
@@ -48,6 +52,10 @@
 @font-face { font-family: "Plex Sans CLA"; font-weight: 400; font-style: italic; font-display: swap; src: url(__FONT_SANS_ITALIC__) format("woff2"); }
 @font-face { font-family: "Plex Sans Cond CLA"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_COND_REGULAR__) format("woff2"); }
 @font-face { font-family: "Plex Sans Cond CLA"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_COND_MEDIUM__) format("woff2"); }
+@font-face { font-family: "Red Hat Display CLA"; font-weight: 600; font-style: normal; font-display: swap; src: url(__FONT_DISPLAY_SEMIBOLD__) format("woff2"); }
+@font-face { font-family: "Red Hat Text CLA"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_TEXT_REGULAR__) format("woff2"); }
+@font-face { font-family: "Bodoni Moda CLA"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_BODONI_MEDIUM__) format("woff2"); }
+@font-face { font-family: "Bodoni Moda CLA"; font-weight: 400; font-style: italic; font-display: swap; src: url(__FONT_BODONI_ITALIC__) format("woff2"); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -64,8 +72,8 @@ a { color: var(--accent); }
   padding: 0 14px; background: var(--chrome); border-bottom: 1px solid var(--rule); }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
 .brand svg { flex: none; color: var(--ink); }
-.brand h1 { font-family: var(--cond); font-size: 17px; font-weight: 500; margin: 0; letter-spacing: 0.1px; white-space: nowrap; }
-.brand p { margin: 0; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; font-family: var(--cond); }
+.brand h1 { font-family: var(--display); font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0; white-space: nowrap; }
+.brand p { margin: 0; color: var(--ink-2); font-size: 13px; white-space: nowrap; font-family: var(--display-text); }
 .brand .sep { width: 1px; height: 18px; background: var(--rule); }
 .tb-group { display: flex; align-items: center; gap: 6px; }
 .tb-label { color: var(--ink-2); font-size: 12.5px; }
@@ -79,6 +87,8 @@ a { color: var(--accent); }
 .btn.primary:hover { opacity: 0.88; }
 .btn.small { height: 24px; padding: 0 8px; font-size: 12.5px; }
 .btn[disabled] { opacity: 0.45; cursor: default; }
+.btn.has-icon { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; }
+.icon { flex: none; display: block; --icon-bg: var(--field); }
 .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius-s); overflow: hidden; background: var(--field); }
 .seg button { border: 0; border-left: 1px solid var(--rule); background: none; height: 26px; padding: 0 10px; cursor: pointer; color: var(--ink-2); font-size: 13px; }
 .seg button:first-child { border-left: 0; }
@@ -110,6 +120,8 @@ a { color: var(--accent); }
 .group h2 { font-family: var(--cond); font-size: 13px; font-weight: 500; margin: 0; padding: calc(7px * var(--pad)) 8px calc(7px * var(--pad)) 14px;
   background: var(--panel-head); border-bottom: 1px solid var(--rule-2); display: flex; align-items: center; gap: 8px; }
 .group h2 > :first-child { margin-right: auto; }
+.group h2 > .icon:first-child { margin-right: 0; color: var(--ink-2); --icon-bg: var(--panel-head); }
+.group h2 > .icon + * { margin-right: auto; }
 .group h2 .aux { font-family: var(--sans); font-weight: 400; color: var(--ink-2); font-size: 12px; }
 .grp-toggle { border: 0; background: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink-2); padding: 0; }
 .grp-toggle:hover { color: var(--ink); }
@@ -266,7 +278,8 @@ input[type="range"].scrubber:focus-visible { outline: none; }
 .tb-cell.last { border-bottom: 0; }
 .tb-cell .k { display: block; font-family: var(--cond); font-size: 11px; color: var(--dv-ink-2); line-height: 1.25; }
 .tb-cell .v { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dv-ink); }
-.tb-cell.name .v { font-family: var(--cond); font-weight: 500; font-size: 14px; }
+.tb-cell.name .v { font-family: var(--display); font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.tb-mark { display: inline-flex; color: var(--dv-ink); }
 .dv-legend { grid-column: 1; align-self: end; margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dv-ink-2); }
 .dv-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .dv-legend svg { color: var(--dv-ink); }
@@ -479,3 +492,31 @@ tr.muted td { color: var(--ink-3); }
   #panel-tools { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ------------------------------------------------------------------ startup screen
+   The C.L.A monogram on graphite. Its contours draw in from the C's outer line to the A's inner one and the two
+   dots land last. Shown until the app is ready (at least long enough for the draw on the first visit of a
+   session); a click or key skips it, and Settings > Startup screen turns it off. */
+.splash { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+  background: #111214; color: #e7e7e4; transition: opacity 0.35s ease; cursor: default; }
+.splash[hidden] { display: none; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash-inner { display: flex; flex-direction: column; align-items: center; }
+.splash-name { font-family: var(--serif); font-weight: 500; font-size: 15px; letter-spacing: 0.42em; margin-left: 0.42em; }
+.splash-inner svg { margin-top: 24px; max-width: 84vw; height: auto; }
+.splash-sub { margin-top: 20px; font-family: var(--serif); font-style: italic; font-size: 17px; letter-spacing: 0.04em; color: #8c8f94; }
+.splash-bar { margin-top: 60px; position: relative; width: 220px; height: 1px; background: #2e3034; overflow: hidden; }
+.splash-bar i { position: absolute; left: 0; top: 0; width: 56px; height: 1px; background: #e7e7e4; animation: splash-slide 1.8s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
+.splash-status { margin-top: 14px; font-family: var(--sans); font-size: 12px; letter-spacing: 0.02em; color: #8c8f94; min-height: 1.5em; }
+.splash-ver { position: absolute; right: 32px; bottom: 26px; font-family: var(--sans); font-size: 11px; letter-spacing: 0.08em; color: #5d6066; }
+.cla-anim path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: cla-draw 0.9s cubic-bezier(0.5, 0, 0.2, 1) forwards; animation-delay: calc(var(--i) * 35ms); }
+.cla-anim .pip { opacity: 0; animation: cla-pip 0.4s ease-out forwards; animation-delay: calc(0.6s + var(--i) * 0.22s); }
+@keyframes cla-draw { to { stroke-dashoffset: 0; } }
+@keyframes cla-pip { to { opacity: 1; } }
+@keyframes splash-slide { from { transform: translateX(-56px); } to { transform: translateX(220px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cla-anim path, .cla-anim .pip { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .splash-bar i { animation: none; width: 120px; }
+  .splash { transition: none; }
+}
+@media print { .splash { display: none !important; } }

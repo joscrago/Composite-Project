@@ -62,6 +62,7 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 ## Phase 3 (weeks 5–6): Usability
 - [x] ~~Web UI~~ (done in v0.2 as a static single-file app; host it on GitHub Pages for a shareable portfolio link)
 - [x] Formal drawing-sheet interface (v0.8): section view with fiber-angle hatching, title block, revision-style event table, drafting-scale load slider; settings for theme, density, number format, plot style, layout and material colors
+- [x] Brand identity (v0.9): face mark ([+45/90/−45/0]s laminate in profile) for the app icon, top bar, title block and favicon; C·L·A contour monogram for the startup screen; interface icons; all drawn by `ui/brand.py`
 - [ ] Hot/wet knockdowns of matrix-dominated properties (from the Environmental Effects notes)
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)

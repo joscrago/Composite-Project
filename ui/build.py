@@ -1,20 +1,40 @@
-"""Build the single-file Crago's CLA app: inlines CSS, fonts (base64 woff2), the shared material
-library (layuplab/data/materials.json), engine.js, cad.js, xlsx.js, f06.js and app.js.
+"""Build the single-file Crago's CLA app: inlines CSS, fonts (base64 woff2), the brand marks and icons
+(drawn by brand.py), the shared material library (layuplab/data/materials.json), engine.js, cad.js, xlsx.js,
+f06.js and app.js.
 
     python ui/build.py            -> ui/crago-cla.html and docs/index.html (GitHub Pages)
 """
 import base64
 import json
+import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
+sys.path.insert(0, str(HERE))
+import brand  # noqa: E402
 
 
 # IBM Plex Sans and Plex Sans Condensed (SIL OFL 1.1, ui/fonts/OFL-IBM-Plex.txt), subset to Latin, Greek,
 # sub/superscripts and the math symbols the app uses
 FONTS = {"SANS_REGULAR": "IBMPlexSans-Regular", "SANS_MEDIUM": "IBMPlexSans-Medium", "SANS_SEMIBOLD": "IBMPlexSans-SemiBold",
-         "SANS_ITALIC": "IBMPlexSans-Italic", "COND_REGULAR": "IBMPlexSansCondensed-Regular", "COND_MEDIUM": "IBMPlexSansCondensed-Medium"}
+         "SANS_ITALIC": "IBMPlexSans-Italic", "COND_REGULAR": "IBMPlexSansCondensed-Regular", "COND_MEDIUM": "IBMPlexSansCondensed-Medium",
+         # brand type (SIL OFL 1.1, ui/fonts/OFL-Red-Hat.txt and OFL-Bodoni-Moda.txt), subset to Basic Latin:
+         # Red Hat Display and Text for the wordmark, Bodoni Moda for the startup screen
+         "DISPLAY_SEMIBOLD": "RedHatDisplay-SemiBold", "TEXT_REGULAR": "RedHatText-Regular",
+         "BODONI_MEDIUM": "BodoniModa-Medium", "BODONI_ITALIC": "BodoniModa-Italic"}
+
+
+def brand_markup() -> dict[str, str]:
+    """Placeholder -> markup for the marks and icons in index.html."""
+    out = {"<!--__FACE_TOPBAR__-->": brand.face_mark(24, uid="fmt", label=None),
+           "<!--__FACE_TITLEBLOCK__-->": brand.face_mark(18, uid="fmb", label=None),
+           "<!--__SPLASH_CLA__-->": brand.cla_monogram(132, animated=True),
+           "__FAVICON__": brand.favicon_data_uri()}
+    for k in brand.ICONS:
+        out[f"<!--__ICON_{k}__-->"] = brand.icon(k, 15, uid="i" + k)
+    return out
 
 
 def font(name: str) -> str:
@@ -28,6 +48,10 @@ def main() -> Path:
         css = css.replace(f"__FONT_{key}__", font(name))
     assert "__FONT_" not in css, "unknown font placeholder in styles.css"
     html = (SRC / "index.html").read_text(encoding="utf-8")
+    for key, markup in brand_markup().items():
+        html = html.replace(key, markup)
+    left = re.findall(r"<!--__\w+__-->|__FAVICON__", html)
+    assert not left, f"unfilled brand placeholder(s) in index.html: {left}"
     library = (HERE.parent / "layuplab" / "data" / "materials.json").read_text(encoding="utf-8")
     library_js = "window.LL_LIBRARY_DATA = " + json.dumps(json.loads(library), ensure_ascii=False, separators=(",", ":")) + ";"
     engine = (SRC / "engine.js").read_text(encoding="utf-8")

@@ -11,7 +11,7 @@
   const MAT_DEFAULT_COLORS = { A: "#2d6fb8", B: "#c8613a", C: "#1c9a80", D: "#b8841a" };
   const SET_DEFAULTS = { theme: "light", sheet: "white", density: "comfortable", text: "m", sig: "auto", notation: "auto",
     plyColor: "hatch", palette: "color", lw: "medium", grid: "on", side: "left", sidebarW: 316, sidebar: "on", strip: "on", titleblock: "on",
-    view: "section", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
+    view: "section", splash: "on", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
   function loadSettings() {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}; } catch (e) { o = {}; }
@@ -762,12 +762,13 @@
     $("#play").disabled = !pr;
     updateScrubCursor();
   }
+  const FACE_MARK = (document.getElementById("tpl-face") || { innerHTML: "" }).innerHTML.trim();
   function renderTitleBlock() {
     const u = U(), mats = [...usedMaterials()].map(([t, m]) => (multiMat() ? t + " " : "") + (m.key || m.name)).join("; ");
     const short = LL.compactNotation(lam.plies.map(p => [p.angle, p.tag])), today = new Date().toISOString().slice(0, 10);
     const cell = (k, v, cls = "") => `<div class="tb-cell ${cls}"><span class="k">${k}</span><span class="v" title="${esc(String(v).replace(/<[^>]+>/g, ""))}">${v}</span></div>`;
     $("#title-block").innerHTML =
-      cell("Program", "Crago’s CLA", "w2 name") + cell("Laminate", esc(short), "w2") +
+      cell("Program", `<span class="tb-mark">${FACE_MARK}</span>Crago’s CLA`, "w2 name") + cell("Laminate", esc(short), "w2") +
       cell(multiMat() ? "Materials" : "Material", esc(mats), "w4") +
       cell("Criterion", esc(LL.CRITERION_NAMES[state.criterion])) + cell("ΔT", dT() ? `${fmt(dT() * u.dtemp[0], 4)} ${u.dtemp[1]}` : "0") +
       cell("Plies", String(lam.plies.length)) + cell("Thickness", `${fmt(lam.h * u.length[0], 4)} ${u.length[1]}`) +
@@ -1540,7 +1541,7 @@
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLA v0.8";
+  const VERSION = "Crago's CLA v0.9";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -2044,7 +2045,8 @@
       ["theme", "Theme", [["light", "Light"], ["dark", "Dark"]]],
       ["sheet", "Drawing sheet", [["white", "White"], ["blueprint", "Blueprint"]]],
       ["density", "Density", [["comfortable", "Comfortable"], ["compact", "Compact"]]],
-      ["text", "Text size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]]]]],
+      ["text", "Text size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]]],
+      ["splash", "Startup screen", [["on", "Shown"], ["off", "Off"]]]]],
     ["Numbers", [
       ["sig", "Significant figures", [["auto", "Auto"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"]]],
       ["notation", "Notation", [["auto", "Auto"], ["fixed", "Fixed"], ["sci", "Scientific"], ["eng", "Engineering"]]]]],
@@ -2159,11 +2161,47 @@
     window.addEventListener("keydown", e => { if (e.key === "Escape") menu.classList.remove("open"); });
   }
 
+  // ------------------------------------------------------------------ startup screen
+  // index.html shows #splash before the scripts parse (unless it is turned off or a test driver is running).
+  // While it is up, init runs in stages with a frame between them, so the status line is honest; it then
+  // fades once the first analysis is on screen, after at least the 1.7 s draw-in on the first visit of a
+  // browser session. A click or any key skips it.
+  const splash = document.getElementById("splash");
+  const splashOn = () => splash && !splash.hidden;
+  const splashStatus = t => { const el = document.getElementById("splash-status"); if (el) el.textContent = t; };
+  function hideSplash() {
+    if (!splashOn()) return;
+    let first = true;
+    try { first = !sessionStorage.getItem("cragocla.splash"); sessionStorage.setItem("cragocla.splash", "1"); } catch (e) { /* storage blocked */ }
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wait = Math.max(0, (first && !reduce ? 1700 : 0) - performance.now());
+    let done = false;
+    const go = () => {
+      if (done) return; done = true; clearTimeout(timer);
+      splash.removeEventListener("click", go); window.removeEventListener("keydown", go, true);
+      splash.classList.add("out"); setTimeout(() => { splash.hidden = true; }, reduce ? 0 : 380);
+    };
+    const timer = setTimeout(go, wait);
+    splash.addEventListener("click", go); window.addEventListener("keydown", go, true);
+  }
+
   function init() {
     const h = /#s=([\w-]+)/.exec(location.hash);
     if (h) { const s = upgradeState(decodeState(h[1])); if (s) state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), s); }
     if (!rowOf(state.active)) state.active = "A";
-    applySettings(); buildSidebar(); renderInputs(); wire(); run();
+    const ver = document.getElementById("splash-ver"); if (ver) ver.textContent = VERSION.replace("Crago's CLA ", "");
+    const steps = [
+      ["Loading material library", () => { applySettings(); buildSidebar(); }],
+      ["Setting up the inputs", () => { renderInputs(); wire(); }],
+      ["Running the analysis", () => run()],
+    ];
+    if (!splashOn()) { steps.forEach(([, f]) => f()); return; }
+    const next = i => {
+      if (i === steps.length) { splashStatus("Ready"); hideSplash(); return; }
+      splashStatus(steps[i][0]);
+      requestAnimationFrame(() => setTimeout(() => { steps[i][1](); next(i + 1); }, 0));
+    };
+    next(0);
   }
   window.CragoCLAApp = window.CragoCLSApp = window.LayupLabApp = { get state() { return state; }, get res() { return res; }, setScrub(R) { scrubR = R; renderHero(); updateSequenceCursor(); }, renderTab };
   init();

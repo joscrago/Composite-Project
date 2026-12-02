@@ -288,6 +288,47 @@ The rebuilt slider has:
 - bolder scale numbers
 - a grab area covering the whole scale
 
+## Session 9 (2026-12-01, afternoon and evening): A logo, and the brand in the app (v0.9)
+
+**Prompt (verbatim):**
+> also, I would like to work on a logo for this project, one thats easily recognizable, simple, and unique/non-genaric
+
+**How it was worked:** on a shared design canvas. Josh commented on the boards and drew pen sketches on the canvas; each comment was answered with a change and a reply in its thread. The main turns:
+- **Concepts.** Three directions: a failure-envelope "C", a laminate section, and stacked letters. Josh asked for a luxury, futuristic take on the envelope. He then asked for the section to become "a side view stacked face like a side profile" and sketched it.
+- **Face mark.** The laminate block was given a profile edge, then refined over about twenty comments:
+  - an eye, then thinner lines
+  - a reordered stack so the top ply stops reading as a hat
+  - a subscript s for symmetric notation
+  - Josh's sketched order [+45/90/−45/0]s, "so the eye can just outline a fiber"
+  - a smiling lower lip, and a smaller nose (shorter than it is tall, raised, with a concave bridge)
+  - finally a profile traced from Josh's last sketch, laid over the outline to check the fit
+- **Wordmark type.** Four candidates were compared side by side. Red Hat Display and Text were chosen as friendly but professional.
+- **C·L·A monogram.** The envelope C was extended into C·L·A, with dots between the letters and a consistent italic slant. Josh made it the startup-screen logo ("perfect").
+- **Icons.** App icon tiles (Josh dropped the dark one) and twelve interface icons were drawn on the mark's rules.
+
+**Prompt (verbatim):**
+> go ahead and implement this
+
+**Delivered:**
+- `ui/brand.py` draws every mark and icon from code. It was checked pixel-for-pixel against the approved canvas versions.
+- The build injects the marks into the app:
+  - the face mark and Red Hat wordmark in the top bar
+  - the mark in the title block (so it prints)
+  - a favicon that follows the browser's light or dark mode
+  - icons on the input panels and the Settings button
+- The **startup screen** has the C·L·A contours drawing in, real loading steps on its status line, and the version. It waits at least 1.7 s only on the first visit of a session, skips on click or key, holds still under reduced motion, and can be turned off in Settings.
+- `docs/brand/` holds the SVG marks, app icons and icons for the README and anywhere else. `tests/test_brand.py` keeps them in step with `ui/brand.py`.
+- Fonts were subset to Basic Latin (about 32 KB in all) and embedded with their OFL licenses.
+
+**How I verified it:**
+- pytest: 163 passed, including the new brand tests.
+- Engine cross-validation: 19,032 checks, 0 failures.
+- The earlier UI regression scripts all pass.
+- Screenshots: top bar, panels, title block and settings in the light, dark and blueprint themes, and startup-screen frames at 150, 650, 1,300 and 1,900 ms.
+- Skip-on-key, repeat-load and reduced-motion behavior was tested in a headless browser.
+
+**Found along the way:** GitHub's `main` was still at v0.3. PRs #2–#6 had been stacked, each targeting the previous PR's branch, so merging them never reached `main`. This PR targets `main` directly and brings it up to date.
+
 ---
 
 ## Session template

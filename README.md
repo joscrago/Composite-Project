@@ -1,3 +1,5 @@
+<p><img src="docs/brand/face-mark.svg" width="96" height="96" alt="Crago's CLA mark: a laminate cross-section whose edge is a face in profile"></p>
+
 # Crago's CLA: Composite Layer Analysis
 
 **Composite laminate analysis by Josh Crago: Classical Laminate Theory, hygrothermal residual stress, five ply failure criteria, and progressive failure with cascade detection, in Python and in a single-file browser app.**
@@ -28,16 +30,17 @@ Open `ui/crago-cla.html` in any browser; nothing to install. The same file is bu
 - **Panels.** Neutral grey input panels sit around white drawing sheets. Each input panel can be collapsed, and the panel column can be dragged wider, moved to the right or hidden.
 - **Section view.** The laminate is drawn as a section through its thickness, to scale. Hatching shows each ply's fiber angle, with dots for 90° fibers seen end-on. Matrix cracks and fiber breaks are marked in red. The section also has a thickness dimension and a dash-dot mid-plane line. An exploded isometric stack is one click away.
 - **Notes column.** Next to the drawing are the load factor, a table of failure events in the style of a revision block (each event marked with a numbered delta), and the load-path slider drawn as a drafting scale.
-- **Title block.** It records the laminate, materials, criterion, ΔT, ply count, thickness, load factor, units, date and version. Printing always produces the light drawing sheet.
+- **Title block.** It carries the mark and records the laminate, materials, criterion, ΔT, ply count, thickness, load factor, units, date and version. Printing always produces the light drawing sheet.
+- **Startup screen.** While the app loads, the C·L·A monogram draws itself in on a graphite screen. A click or any key skips it, and Settings → Startup screen turns it off.
 
 **Settings** (saved in the browser):
-- **Appearance:** light or dark theme, a white or blueprint drawing sheet, comfortable or compact density, and three text sizes.
+- **Appearance:** light or dark theme, a white or blueprint drawing sheet, comfortable or compact density, three text sizes, and the startup screen on or off.
 - **Numbers:** significant figures (auto or 3–6) and notation (auto, fixed, scientific or engineering).
 - **Ply colors:** hatching only, by fiber angle, or by material. Material colors are editable, also from the swatch on each material row.
 - **Charts:** colored or black dashed lines, line weight, and grid on or off.
 - **Layout:** which ply drawing shows by default, whether the properties strip and title block are shown, and the input panel's side and width.
 
-The color palettes pass colorblind-separation checks in both themes. Type is IBM Plex Sans and Plex Sans Condensed (SIL Open Font License, `ui/fonts/OFL-IBM-Plex.txt`), embedded so the file still works offline.
+The color palettes pass colorblind-separation checks in both themes. Interface type is IBM Plex Sans and Plex Sans Condensed; the wordmark is Red Hat Display and Red Hat Text, and the startup screen is set in Bodoni Moda. All are under the SIL Open Font License (`ui/fonts/OFL-*.txt`) and embedded, so the file still works offline.
 
 **Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
@@ -58,7 +61,7 @@ The Example menu has the course homework problems ready to open: the `[0/±45/±
 
 **Results workbook.** Export → *Results workbook (Excel)* writes nine sheets: Summary, Plies (t and z), Materials, Q and Qbar, ABD (with named ranges `A_matrix`, `B_matrix`, `D_matrix`, `ABD`, `abd`), Constants, Response (top/mid/bottom of every ply, applied and residual), Failure, and Progressive ([A], [B], [D] after each event). Every number is full double precision in one consistent unit set (SI: N, mm, MPa, °C; US: lbf, in, psi, °F), so `A = ΣQ̄·t` and `{ε⁰; κ} = [abd]{N; M}` hold without unit conversion. *MATLAB / Octave script* writes the same values into a struct named `cls`.
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 19,013 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, the tube, and the CAD pipeline (`ui/src/cad.js`). Rebuild after editing `ui/src/` with `python ui/build.py`.
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 19,032 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, the tube, and the CAD pipeline (`ui/src/cad.js`). Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
@@ -251,20 +254,31 @@ These are typical published values for teaching and preliminary design. They are
 
 The model uses plane stress per ply and perfect bonding. Interlaminar shear comes from the Qx/Qy equilibrium integral, and the free-edge σz result is a sign-and-trend indicator, not a stress value. Delamination is flagged heuristically only. Woven fabric is modeled as an orthotropic ply (1 = warp, 2 = fill) with the same ply-discount rules as tape. Properties are linear-elastic and temperature-independent. Ply discount is a conservative engineering method: it has no in-situ strength, no damage mechanics and no nonlinear shear. With brittle-matrix data such as T300/5208 (Yt = 40 MPa), CLT predicts large cure-stress penalties on first-ply failure. In-situ strength corrections are on the roadmap.
 
+## Brand
+
+<p><img src="docs/brand/face-mark.svg" width="88" alt="Face mark"> &nbsp; <img src="docs/brand/cla-monogram.svg" height="88" alt="C·L·A monogram"></p>
+
+* **Face mark** (app icon, top bar, title block, favicon). A laminate cross-section whose right edge is a face in profile. The plies are [+45/90/−45/0]s, top to bottom. The last of the 90° fiber ends, outlined, is the eye. The −45 ply shapes a smiling mouth, the 0° plies form the chin, and a subscript s closes the notation. At 40 px and below it drops to the outline, the ply lines and the eye.
+* **C·L·A monogram** (startup screen). Nested hairline contours. The C is a set of failure envelopes (contours of constant strength ratio) opened at the load path. The L and A are drawn the same way, with a 16° slant to lean with the C, and the dots between the letters are the C's load point.
+* **Interface icons** on the same rules: a 24 px grid, square ends, mitered corners, 45° diagonals, and ply lines and fiber-end dots. They mark the input panels and the Settings button. The rest of the set (tube, CAD, mesh, report, progressive failure, sheet theme) is ready for later features.
+
+All of it is drawn by `ui/brand.py`, so the app, the docs and any future edit share one geometry. `python ui/brand.py` writes the SVGs in `docs/brand/`: the marks, app icons for the light, panel and blueprint themes, a favicon that follows the browser's light or dark mode, and the icons. The build injects the same marks into the app.
+
 ## Project layout
 
 ```
 layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  cad.py  report.py  cli.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
-ui/         crago-cla.html (built app)  build.py  src/{engine.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
-            fonts/ (IBM Plex Sans + Condensed, OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py  test_brand.py
+ui/         crago-cla.html (built app)  build.py  brand.py (marks and icons)  src/{engine.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
+            fonts/ (IBM Plex, Red Hat Display/Text, Bodoni Moda; OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
+docs/       index.html (GitHub Pages copy of the app)  brand/ (marks, app icons, favicon, icons as SVG)
 examples/   angle_survey.py  configs/*.json  reports/*.html
 ```
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
+`.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite (including a check that `docs/brand/` matches `ui/brand.py`) and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
 
 ## How this was built
 

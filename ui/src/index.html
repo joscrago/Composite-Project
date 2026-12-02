@@ -5,18 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crago's CLA — Composite Layer Analysis</title>
 <meta name="description" content="Classical Laminate Theory, thermal residual stress, ply failure criteria and progressive (cascade) failure in the browser.">
+<link rel="icon" type="image/svg+xml" href="__FAVICON__">
 <style>/*__STYLES__*/</style>
 </head>
 <body>
+<div class="splash" id="splash" role="status" aria-label="Loading Crago's CLA" hidden>
+  <div class="splash-inner">
+    <span class="splash-name">CRAGO’S</span>
+    <!--__SPLASH_CLA__-->
+    <span class="splash-sub">Composite Layer Analysis</span>
+    <div class="splash-bar" aria-hidden="true"><i></i></div>
+    <span class="splash-status" id="splash-status">Loading material library</span>
+  </div>
+  <span class="splash-ver" id="splash-ver"></span>
+</div>
+<script>/* show the startup screen before the app scripts parse; app.js decides when it goes */
+(function () { try { var s = JSON.parse(localStorage.getItem("cragocla.settings.v1") || "{}") || {};
+  var force = /[?&]splash\b/.test(location.search), auto = navigator.webdriver && !force;
+  if ((s.splash === "off" && !force) || auto) return; document.getElementById("splash").hidden = false; } catch (e) { document.getElementById("splash").hidden = false; } })();</script>
 <header class="topbar">
   <div class="brand">
-    <svg width="24" height="22" viewBox="0 0 24 22" aria-hidden="true">
-      <rect x="1.5" y="2.5" width="21" height="17" fill="none" stroke="currentColor" stroke-width="1.2"/>
-      <path d="M1.5 8.2 H22.5 M1.5 13.8 H22.5" stroke="currentColor" stroke-width="1.2"/>
-      <path d="M4 2.5 V8.2 M8 2.5 V8.2 M12 2.5 V8.2 M16 2.5 V8.2 M20 2.5 V8.2" stroke="currentColor" stroke-width="0.8"/>
-      <path d="M2 13.8 L7.6 8.2 M6.5 13.8 L12.1 8.2 M11 13.8 L16.6 8.2 M15.5 13.8 L21.1 8.2" stroke="currentColor" stroke-width="0.8"/>
-      <path d="M3.5 16.8 H20.5" stroke="currentColor" stroke-width="0.8" stroke-dasharray="1.2 2"/>
-    </svg>
+    <!--__FACE_TOPBAR__-->
     <h1>Crago’s CLA</h1><span class="sep"></span><p>Composite Layer Analysis</p>
   </div>
   <div class="tb-group">
@@ -27,7 +36,7 @@
     <div class="seg" id="units"><button data-u="SI" aria-pressed="true">SI</button><button data-u="US" aria-pressed="false">US</button></div>
   </div>
   <div class="tb-group">
-    <button class="btn" id="settings-btn" title="Theme, density, number format, plot style, layout and material colors">Settings</button>
+    <button class="btn has-icon" id="settings-btn" title="Theme, density, number format, plot style, layout and material colors"><!--__ICON_settings__--><span>Settings</span></button>
     <button class="btn" id="copy-link" title="Copy a link that reopens this exact analysis">Copy link</button>
     <div class="menu" id="export-menu">
       <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export</button>
@@ -46,7 +55,7 @@
 <div class="app" id="app">
   <aside class="sidebar" aria-label="Inputs">
     <section class="group" data-group="layup">
-      <h2><label for="layup">Stacking sequence</label><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
+      <h2><!--__ICON_laminate__--><label for="layup">Stacking sequence</label><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
       <div class="group-body">
         <input id="layup" class="layup-input" autocomplete="off" spellcheck="false" value="[0/±45/90]s" aria-describedby="layup-status">
         <div id="layup-status" class="expanded" aria-live="polite"></div>
@@ -60,7 +69,7 @@
       </div>
     </section>
     <section class="group" data-group="materials">
-      <h2><span>Materials</span> <span class="aux" id="mat-aux"></span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
+      <h2><!--__ICON_materials__--><span>Materials</span> <span class="aux" id="mat-aux"></span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
       <div class="group-body">
         <div id="mat-rows"></div>
         <div class="row-actions">
@@ -73,21 +82,21 @@
       </div>
     </section>
     <section class="group" data-group="loads">
-      <h2><span>Applied loads</span> <span class="aux" id="load-units"></span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
+      <h2><!--__ICON_loads__--><span>Applied loads</span> <span class="aux" id="load-units"></span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
       <div class="group-body">
         <div class="fields" id="load-fields"></div>
         <p class="hint">Force and moment resultants per unit width. The failure analysis scales these together along one load path.</p>
       </div>
     </section>
     <section class="group" data-group="environment">
-      <h2><span>Environment</span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
+      <h2><!--__ICON_temperature__--><span>Environment</span><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
       <div class="group-body">
         <div class="fields two" id="env-fields"></div>
         <p class="hint" id="dt-readout"></p>
       </div>
     </section>
     <section class="group" data-group="failure">
-      <h2><label for="criterion">Failure analysis</label><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
+      <h2><!--__ICON_envelope__--><label for="criterion">Failure analysis</label><button class="grp-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand this panel"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3 L5 6.8 L8.5 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button></h2>
       <div class="group-body">
         <div class="fields two">
           <div class="field full"><label for="criterion">Failure criterion</label><select id="criterion"></select></div>
@@ -208,6 +217,7 @@
   </form>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
+<template id="tpl-face"><!--__FACE_TITLEBLOCK__--></template>
 <script>/*__LIBRARY__*/</script>
 <script>/*__ENGINE__*/</script>
 <script>/*__CAD__*/</script>
