@@ -251,12 +251,66 @@ def favicon_data_uri() -> str:
 APP_TILES = {"light": ("#ffffff", "#161616"), "panel": ("#e4e6e8", "#161616"), "blueprint": ("#0f4c8a", "#ffffff")}
 
 
-def app_icon_svg(theme: str = "light", size: int = 1024) -> str:
+APP_ICON_THEME = "blueprint"       # the installed app's icon (desktop and home screen): accent tile, white mark
+
+
+def app_icon_svg(theme: str = "light", size: int = 1024, variant: str = "tile") -> str:
+    """App icon. variant: 'tile' (rounded square filling the canvas: Windows, Linux, browsers), 'mac' (the rounded
+    square inset to Apple's 824-unit grid with a soft shadow), or 'full' (square, no rounding, the mark inside the
+    80% safe circle: Android maskable icons and iOS, which round the corners themselves)."""
     bg, fg = APP_TILES[theme]
     inner = face_mark(740, fg, uid="ai", label=None).replace('<svg width="740" height="740" viewBox="0 0 100 100" aria-hidden="true">', "")[:-6]
+    head = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 1024 1024" role="img" '
+            f'aria-label="Crago\'s CLA app icon">')
+    if variant == "full":
+        return f'{head}<rect width="1024" height="1024" fill="{bg}"/><g transform="translate(192 182) scale(6.4)">{inner}</g></svg>'
+    if variant == "mac":
+        k = 824 / 1024
+        return (f'{head}<defs><filter id="sh" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="12" '
+                f'flood-color="#000" flood-opacity="0.28"/></filter></defs>'
+                f'<g transform="translate(100 100) scale({k:.6f})"><rect width="1024" height="1024" rx="230" fill="{bg}" filter="url(#sh)"/>'
+                f'<g transform="translate(142 132) scale(7.4)">{inner}</g></g></svg>')
     edge = '<rect x="0.5" y="0.5" width="1023" height="1023" rx="230" fill="none" stroke="#d8dbde"/>' if theme == "light" else ""
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 1024 1024" role="img" aria-label="Crago\'s CLA app icon">'
-            f'<rect width="1024" height="1024" rx="230" fill="{bg}"/>{edge}<g transform="translate(142 132) scale(7.4)">{inner}</g></svg>')
+    return f'{head}<rect width="1024" height="1024" rx="230" fill="{bg}"/>{edge}<g transform="translate(142 132) scale(7.4)">{inner}</g></svg>'
+
+
+def write_app_icons(root: Path) -> list[Path]:
+    """PNG, ICO and ICNS app icons for the installable web app (docs/icons) and the desktop app (src-tauri/icons).
+    Needs rsvg-convert (librsvg) and Pillow; run it after changing the mark: python ui/brand.py --app-icons"""
+    import io
+    import subprocess
+    import tempfile
+
+    from PIL import Image
+
+    def png(svg: str, px: int) -> Image.Image:
+        with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as f:
+            f.write(svg)
+        out = subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), f.name], check=True, capture_output=True).stdout
+        Path(f.name).unlink()
+        return Image.open(io.BytesIO(out)).convert("RGBA")
+
+    t = APP_ICON_THEME
+    tile, mac, full = (app_icon_svg(t, 1024, v) for v in ("tile", "mac", "full"))
+    web, desk = root / "docs" / "icons", root / "src-tauri" / "icons"
+    web.mkdir(parents=True, exist_ok=True)
+    desk.mkdir(parents=True, exist_ok=True)
+    written = []
+
+    def save(img: Image.Image, path: Path, **kw):
+        img.save(path, **kw)
+        written.append(path)
+
+    save(png(tile, 192), web / "icon-192.png")
+    save(png(tile, 512), web / "icon-512.png")
+    save(png(full, 512), web / "maskable-512.png")
+    save(png(full, 180).convert("RGB"), web / "apple-touch-icon.png")
+    for name, px in (("32x32.png", 32), ("64x64.png", 64), ("128x128.png", 128), ("128x128@2x.png", 256), ("icon.png", 512)):
+        save(png(tile, px), desk / name)
+    big = png(tile, 256)
+    save(big, desk / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    save(png(mac, 1024), desk / "icon.icns")
+    return written
 
 
 def write_assets(out: Path) -> list[Path]:
@@ -283,5 +337,10 @@ def write_assets(out: Path) -> list[Path]:
 
 
 if __name__ == "__main__":
-    for p in write_assets(Path(__file__).resolve().parent.parent / "docs" / "brand"):
+    import sys
+    root = Path(__file__).resolve().parent.parent
+    files = write_assets(root / "docs" / "brand")
+    if "--app-icons" in sys.argv:           # PNG/ICO/ICNS: needs rsvg-convert and Pillow, so not part of the CI check
+        files += write_app_icons(root)
+    for p in files:
         print("wrote", p.relative_to(Path.cwd()) if p.is_relative_to(Path.cwd()) else p)

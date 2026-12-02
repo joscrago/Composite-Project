@@ -21,7 +21,7 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[test]"
-          npm install --no-save --no-package-lock occt-import-js@0.0.23   # OpenCascade, for the STEP import tests
+          npm ci   # OpenCascade (occt-import-js) for the STEP import tests, and the desktop app's build tool
 
       - name: Python tests (CLT, failure, progressive, interlaminar, shell FE)
         run: pytest -q
@@ -36,8 +36,8 @@ jobs:
           python ui/tests/make_fem_reference.py
           node ui/tests/validate_fem.js
 
-      - name: Built app and brand assets are up to date with ui/src and ui/brand.py
+      - name: Built app, web app files and brand assets are up to date with ui/src and ui/brand.py
         run: |
           python ui/build.py
           python ui/brand.py
-          git diff --exit-code -- ui/crago-cla.html docs/index.html docs/brand
+          git diff --exit-code -- ui/crago-cla.html docs

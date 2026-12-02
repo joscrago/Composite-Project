@@ -1,0 +1,36 @@
+{
+  "name": "Crago's CLA: Composite Layer Analysis",
+  "short_name": "Crago's CLA",
+  "description": "Composite laminate analysis: classical laminate theory, ply failure and progressive failure, tube and CAD section checks, and laminated shell finite elements from NASTRAN decks.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dfe1e3",
+  "theme_color": "#e4e6e8",
+  "categories": [
+    "education",
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

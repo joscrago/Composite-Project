@@ -1518,10 +1518,7 @@
   }
 
   // ------------------------------------------------------------------ export
-  function download(name, text, type) {
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  }
+  function download(name, text, type) { saveFile(name, text, type); }
   const slug = () => state.layup.replace(/[^\w±.+-]+/g, "_").replace(/±/g, "pm").slice(0, 40) || "laminate";
   function exportJSON() {
     const r = res, clean = v => (typeof v === "number" && !isFinite(v) ? null : v);
@@ -1546,7 +1543,7 @@
           B: [1 / LBF_, "lbf"], D: [1 / (LBF_ * IN_), "lbf*in"], a: [LBF_ / IN_, "in/lbf"], b: [LBF_, "1/lbf"], d: [LBF_ * IN_, "1/(lbf*in)"],
           curv: [25.4, "1/in"], dT: [9 / 5, "degF"], cte: [5 / 9, "1/degF"], strain: "in/in", temp: c => c * 9 / 5 + 32, tunit: "degF", dens: [1 / 27.679905, "lb/in^3"] },
   };
-  const VERSION = "Crago's CLA v0.9";
+  const VERSION = "Crago's CLA v0.10";
   function resultsModel() {
     const x = XU[state.units], r = res, mats = usedMaterials(), fam = LL.laminateFamily(lam.plies.map(p => p.angle), lam.plies.map(p => LL.isFabric(p.mat)));
     const sc = (M, f) => M.map(row => row.map(v => v * f));
@@ -2321,9 +2318,56 @@
     download(`crago_cla_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
     toast("Tube .f06 written");
   }
-  function downloadBytes(name, bytes, type) {
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name;
+  function downloadBytes(name, bytes, type) { saveFile(name, bytes, type); }
+  // ------------------------------------------------------------------ desktop app, installing, about
+  // The desktop app (Tauri, src-tauri/) runs this same page in the system web view and exposes window.__TAURI__.
+  // Its web view does not do browser downloads or open new windows, so files go through a native save dialog
+  // and web links open in the default browser.
+  const REPO_URL = "https://github.com/joscrago/Composite-Project", WEB_URL = "https://joscrago.github.io/Composite-Project/";
+  const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const TAURI = () => window.__TAURI__ || null;
+  async function saveFile(name, data, type) {
+    const T = TAURI();
+    if (isDesktop && T && T.dialog && T.fs) {
+      try {
+        const ext = (name.match(/\.([A-Za-z0-9]+)$/) || [])[1];
+        const path = await T.dialog.save({ defaultPath: name, filters: ext ? [{ name: ext.toUpperCase() + " file", extensions: [ext] }] : [] });
+        if (!path) return;
+        if (typeof data === "string") await T.fs.writeTextFile(path, data);
+        else await T.fs.writeFile(path, data instanceof Uint8Array ? data : new Uint8Array(data.buffer || data));
+        toast("Saved " + String(path).split(/[\\/]/).pop());
+      } catch (e) { toast("Could not save the file: " + ((e && e.message) || e)); }
+      return;
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function openExternal(url) {
+    const T = TAURI();
+    if (isDesktop && T && T.opener) { T.opener.openUrl(url).catch(() => toast("Could not open " + url)); return; }
+    window.open(url, "_blank", "noopener");
+  }
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
+  window.addEventListener("appinstalled", () => { installPrompt = null; toast("Installed. Open Crago's CLA from your apps."); });
+  // the GitHub Pages copy links a web app manifest; there the service worker keeps the app working offline
+  function registerServiceWorker() {
+    if (isDesktop || !("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol) || !document.querySelector('link[rel="manifest"]')) return;
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  function openAbout() {
+    const d = $("#about-dialog"), standalone = window.matchMedia && matchMedia("(display-mode: standalone)").matches;
+    $("#about-ver").textContent = `${VERSION.replace("Crago's CLA ", "Version ")}${isDesktop ? ", desktop app" : standalone ? ", installed web app" : ""}`;
+    $("#about-tauri").hidden = !isDesktop;
+    const box = $("#about-install");
+    if (isDesktop) box.innerHTML = `<p>You are using the desktop app. New versions are posted on the <a href="${REPO_URL}/releases" target="_blank" rel="noopener">Releases</a> page.</p>`;
+    else if (standalone) box.innerHTML = `<p>Installed as an app on this device. It updates itself when it is online.</p>`;
+    else box.innerHTML = `${installPrompt ? `<p><button type="button" class="btn primary" id="about-install-btn">Install Crago’s CLA as an app</button></p>` : ""}
+      <p>${/^https?:$/.test(location.protocol) ? "Install this page as an app so it opens in its own window and works offline: in Chrome or Edge use Install in the address bar, in Safari on a Mac use File › Add to Dock, and on an iPhone or iPad use Share › Add to Home Screen." : `This copy is a single file opened from disk. The web version is at <a href="${WEB_URL}" target="_blank" rel="noopener">${WEB_URL.replace("https://", "")}</a>.`}
+      A desktop app for Windows, macOS and Linux is on the <a href="${REPO_URL}/releases" target="_blank" rel="noopener">Releases</a> page.</p>`;
+    const ib = $("#about-install-btn");
+    if (ib) ib.addEventListener("click", async () => { const p = installPrompt; installPrompt = null; if (!p) return; p.prompt(); await p.userChoice.catch(() => null); openAbout(); });
+    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
   }
   function exportCSV() {
     const u = U(), rows = [["ply", "angle_deg", "material", "point", `z_${u.length[1]}`, `sx_${u.stress[1]}`, `sy`, `txy`, `s1_${u.stress[1]}`, "s2", "t12", "e1_ue", "e2_ue", "g12_ue", "R", "mode"]];
@@ -2456,6 +2500,13 @@
     $("#mini-events").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && pickEvent(e)) e.preventDefault(); });
     $("#view-seg").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; settings.view = b.dataset.v; saveSettings(); renderHero(); });
     $("#settings-btn").addEventListener("click", openSettings);
+    $("#about-btn").addEventListener("click", openAbout);
+    $("#set-about").addEventListener("click", () => { $("#settings-dialog").close(); openAbout(); });
+    // web links leave the desktop app for the default browser
+    document.addEventListener("click", e => {
+      const l = e.target.closest && e.target.closest('a[href^="http"]');
+      if (l && isDesktop) { e.preventDefault(); openExternal(l.href); }
+    });
     $("#set-close").addEventListener("click", () => $("#settings-dialog").close());
     $("#set-reset").addEventListener("click", () => { settings = JSON.parse(JSON.stringify(SET_DEFAULTS)); saveSettings(); settingsChanged(true); renderSettings(); });
     $("#set-form").addEventListener("submit", e => e.preventDefault());
@@ -2471,7 +2522,7 @@
     $$(".tab").forEach(b => b.addEventListener("click", () => renderTab(b.dataset.tab)));
     $(".tabs").addEventListener("keydown", e => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const tabs = $$(".tab"), i = tabs.findIndex(t => t.dataset.tab === activeTab);
       const j = (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length; renderTab(tabs[j].dataset.tab); tabs[j].focus(); });
-    $("#copy-link").addEventListener("click", async () => { const url = location.href.split("#")[0] + "#s=" + encodeState();
+    $("#copy-link").addEventListener("click", async () => { const url = (isDesktop ? WEB_URL : location.href.split("#")[0]) + "#s=" + encodeState();
       try { await navigator.clipboard.writeText(url); toast("Link copied. It reopens this exact analysis."); } catch (e) { history.replaceState(null, "", url); toast("Link is in the address bar"); } });
     const menu = $("#export-menu");
     $("#export-btn").addEventListener("click", e => { e.stopPropagation(); const o = !menu.classList.contains("open"); menu.classList.toggle("open", o); $("#export-btn").setAttribute("aria-expanded", String(o)); });
@@ -2510,6 +2561,7 @@
     if (h) { const s = upgradeState(decodeState(h[1])); if (s) state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), s); }
     if (!rowOf(state.active)) state.active = "A";
     const ver = document.getElementById("splash-ver"); if (ver) ver.textContent = VERSION.replace("Crago's CLA ", "");
+    registerServiceWorker();
     const steps = [
       ["Loading material library", () => { applySettings(); buildSidebar(); }],
       ["Setting up the inputs", () => { renderInputs(); wire(); }],

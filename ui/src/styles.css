@@ -19,8 +19,8 @@
   --lw: 1; --plot-w: 1.6;
   --fs: 13.5px; --pad: 1; --row: 30px; --sidebar: 316px;
   --radius-s: 2px; --radius-m: 2px;
-  --sans: "Plex Sans CLA", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --cond: "Plex Sans Cond CLA", "IBM Plex Sans Condensed", "Arial Narrow", "Plex Sans CLA", sans-serif;
+  --sans: "CLA Sans", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --cond: "CLA Sans Condensed", "IBM Plex Sans Condensed", "Arial Narrow", "CLA Sans", sans-serif;
   /* brand type: the wordmark (Red Hat Display / Text) and the startup screen (Bodoni Moda) */
   --display: "Red Hat Display CLA", "Red Hat Display", var(--sans);
   --display-text: "Red Hat Text CLA", "Red Hat Text", var(--sans);
@@ -46,12 +46,12 @@
 :root[data-lw="fine"] { --lw: 0.75; --plot-w: 1.2; } :root[data-lw="heavy"] { --lw: 1.4; --plot-w: 2.2; }
 :root[data-palette="mono"] { --plot-1: var(--ink); --plot-2: var(--ink); --plot-3: var(--ink); }
 
-@font-face { font-family: "Plex Sans CLA"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_SANS_REGULAR__) format("woff2"); }
-@font-face { font-family: "Plex Sans CLA"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_SANS_MEDIUM__) format("woff2"); }
-@font-face { font-family: "Plex Sans CLA"; font-weight: 600; font-style: normal; font-display: swap; src: url(__FONT_SANS_SEMIBOLD__) format("woff2"); }
-@font-face { font-family: "Plex Sans CLA"; font-weight: 400; font-style: italic; font-display: swap; src: url(__FONT_SANS_ITALIC__) format("woff2"); }
-@font-face { font-family: "Plex Sans Cond CLA"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_COND_REGULAR__) format("woff2"); }
-@font-face { font-family: "Plex Sans Cond CLA"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_COND_MEDIUM__) format("woff2"); }
+@font-face { font-family: "CLA Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_SANS_REGULAR__) format("woff2"); }
+@font-face { font-family: "CLA Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_SANS_MEDIUM__) format("woff2"); }
+@font-face { font-family: "CLA Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url(__FONT_SANS_SEMIBOLD__) format("woff2"); }
+@font-face { font-family: "CLA Sans"; font-weight: 400; font-style: italic; font-display: swap; src: url(__FONT_SANS_ITALIC__) format("woff2"); }
+@font-face { font-family: "CLA Sans Condensed"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_COND_REGULAR__) format("woff2"); }
+@font-face { font-family: "CLA Sans Condensed"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_COND_MEDIUM__) format("woff2"); }
 @font-face { font-family: "Red Hat Display CLA"; font-weight: 600; font-style: normal; font-display: swap; src: url(__FONT_DISPLAY_SEMIBOLD__) format("woff2"); }
 @font-face { font-family: "Red Hat Text CLA"; font-weight: 400; font-style: normal; font-display: swap; src: url(__FONT_TEXT_REGULAR__) format("woff2"); }
 @font-face { font-family: "Bodoni Moda CLA"; font-weight: 500; font-style: normal; font-display: swap; src: url(__FONT_BODONI_MEDIUM__) format("woff2"); }
@@ -72,6 +72,18 @@ a { color: var(--accent); }
   padding: 0 14px; background: var(--chrome); border-bottom: 1px solid var(--rule); }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
 .brand svg { flex: none; color: var(--ink); }
+.brand-mark { display: inline-flex; border: 0; background: none; padding: 2px; margin: -2px; cursor: pointer; border-radius: var(--radius-s); color: var(--ink); }
+.brand-mark:hover { background: var(--rule-3); }
+.about-dialog { width: min(640px, 94vw); }
+.about-head { display: flex; align-items: center; gap: 14px; }
+.about-head svg { flex: none; color: var(--ink); }
+.about-head h2 { font-family: var(--display); font-size: 20px; font-weight: 600; }
+.about-body h3 { font-family: var(--cond); font-size: 13.5px; font-weight: 500; margin: 14px 0 4px; }
+.about-body p, .about-body li { font-size: 13px; line-height: 1.5; color: var(--ink-2); max-width: 70ch; }
+.about-body p { margin: 0 0 6px; }
+.about-list { margin: 0; padding-left: 18px; }
+.about-dialog .md-left { display: flex; gap: 16px; align-items: center; }
+#settings-dialog .md-left { display: flex; gap: 16px; align-items: center; }
 .brand h1 { font-family: var(--display); font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0; white-space: nowrap; }
 .brand p { margin: 0; color: var(--ink-2); font-size: 13px; white-space: nowrap; font-family: var(--display-text); }
 .brand .sep { width: 1px; height: 18px; background: var(--rule); }
@@ -483,7 +495,7 @@ tr.muted td { color: var(--ink-3); }
   @page { margin: 12mm 10mm; }
   :root, :root[data-theme="dark"], :root[data-sheet="blueprint"] { --desk: #fff; --panel: #fff; --chrome: #fff; --sheet: #fff; --field: #fff; --ink: #000; --ink-2: #333; --ink-3: #666; --line: #000;
     --rule: #999; --rule-2: #ccc; --rule-3: #e3e3e3; --dv-bg: #fff; --dv-ink: #000; --dv-ink-2: #333; --dv-rule: #888; --dv-hl: #0f4c8a; --dv-red: #c0271d; --dv-fill: #fff; color-scheme: light; }
-  .topbar .tb-group, .sidebar, .resizer, .tabs, .scrub, .toolbar, #banner, .caret, .tooltip, .dv-bar .seg { display: none !important; }
+  .about-dialog, .topbar .tb-group, .sidebar, .resizer, .tabs, .scrub, .toolbar, #banner, .caret, .tooltip, .dv-bar .seg { display: none !important; }
   .topbar { position: static; border: 0; padding: 0 0 8px; height: auto; }
   .app { display: block; }
   .main { padding: 0; }
