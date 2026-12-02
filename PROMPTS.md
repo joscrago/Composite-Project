@@ -331,6 +331,41 @@ The rebuilt slider has:
 
 ---
 
+## Session 10 (2026-12-01 night to 2026-12-02): Shell FE from PATRAN/NASTRAN, a desktop app, and publishing (v0.10)
+
+**Prompt (verbatim):**
+> follow your recommendation with the patran import mesh system. lets also start working on the desktop app and other important aspects of app publishing. I am not experienced in app making so each suggestion is helpful.
+
+**The recommendation followed:** rather than read element forces back from a NASTRAN `.f06` (which needs NASTRAN), solve PATRAN/NASTRAN decks directly with the app's own laminated shell elements, so a mesh from any pre-processor can be checked ply by ply, including distributed and angled loads.
+
+**Delivered, FE:**
+- `layuplab/bdf.py`: a NASTRAN bulk-data reader (small, large and free field; the cards listed in the README).
+- `layuplab/fem.py`: MITC4 quads with a QM6 membrane, MITC3 triangles with shear stabilization, drilling stiffness, offsets, material angles, CD frames, RBE2/RBE3 as constraint equations, AUTOSPC, reactions through rigid elements, and a strength ratio for every ply. `crago-cla fem` on the command line, with a Nastran-style `.f06`.
+- `ui/src/fem.js`: the same solver in the browser (skyline LDLᵀ, reverse Cuthill–McKee ordering, one factorization per support set), running in a background worker. A Tools card with samples, a 3-D view colored by R or displacement, element and ply tables, and `.f06`/`.bdf` downloads.
+
+**Found along the way:** applying the cure cool-down as a TEMPD load on the clamped tube restrains its thermal shrinkage and gives R = 0.24 from stresses that are not real. The app now applies the sidebar ΔT as a free-laminate cure residual by default (R = 0.30 at the root, against 0.34 from beam theory), with the TEMPD-style load as an option. The FE run also showed the clamped root governs over the beam-theory station check.
+
+**Delivered, publishing:**
+- An installable web app on GitHub Pages: manifest, service worker (offline after the first visit), app icons drawn by `ui/brand.py`.
+- A Tauri 2 desktop app from the same page, with a native save dialog, web links opened in the browser, and OpenCascade bundled for offline STEP import. A `desktop` workflow builds Windows, macOS and Linux installers into a draft release on a version tag.
+- An About box: version, engineering disclaimer, privacy note, licenses. `THIRD_PARTY_NOTICES.md`. The IBM Plex subset was renamed CLA Sans, because "Plex" is a Reserved Font Name and a subset counts as a modified font.
+- `PUBLISHING.md`, a plain-language guide: the three ways to run the app, making a release, code signing costs and what unsigned users see, auto-update, versioning, licenses, privacy. `scripts/bump_version.py` and `tests/test_versions.py` keep the version consistent.
+
+**How I verified it:**
+- pytest: 188 passed (24 FE tests, including patch, plate, Scordelis–Lo and tube benchmarks).
+- Laminate engine cross-validation: 19,032 checks, 0 failures.
+- FE cross-validation, browser against Python, on 20 decks: 12,979 checks, 0 failures.
+- In headless Chrome: the FE samples solve (the default design tube, 5,406 DOF, in about 5 s), the views and tables render, and exports download.
+- The web app was served locally: the service worker installs, and the page reloads with the network switched off.
+- The desktop app was built on Linux (.deb and .AppImage) and run under a virtual display. The page renders under the app's security policy, the FE worker runs, and an export goes through the native save dialog and writes the file.
+
+**Prompt (verbatim, mid-session):**
+> once we run out of usage, try to finish what we've started here. After the reset, finish this to make a usable app then i want to work on a layer bonding graph, that you can visualize the layer shortening sequence and the bonding of beams for something such as an I or L beam for spars, webs, and beams for engineering models
+
+**Next:** the layer bonding graph, added to the roadmap: the ply drop-off sequence and how laminates bond into I and L sections.
+
+---
+
 ## Session template
 
 **Goal:**
