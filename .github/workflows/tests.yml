@@ -19,7 +19,9 @@ jobs:
           node-version: "22"
 
       - name: Install
-        run: pip install -e ".[test]"
+        run: |
+          pip install -e ".[test]"
+          npm install --no-save --no-package-lock occt-import-js@0.0.23   # OpenCascade, for the STEP import tests
 
       - name: Python tests (CLT, failure, progressive, interlaminar)
         run: pytest -q
@@ -29,7 +31,8 @@ jobs:
           python ui/tests/make_reference.py
           node ui/tests/validate_engine.js
 
-      - name: Built app is up to date with ui/src
+      - name: Built app and brand assets are up to date with ui/src and ui/brand.py
         run: |
           python ui/build.py
-          git diff --exit-code -- ui/layuplab.html docs/index.html
+          python ui/brand.py
+          git diff --exit-code -- ui/crago-cla.html docs/index.html docs/brand

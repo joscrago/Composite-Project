@@ -6,7 +6,14 @@ Examples
   layuplab analyze "[±30]2s" -m IM7/8552 --Nxy 80 --criterion tsai_wu --units US
   layuplab analyze --config examples/wing_skin.json
   layuplab materials
-  layuplab parse "[0/90/±45_2]s"
+  layuplab parse "[45,-45,0,0,-45,45,90,45,-45,0,0,-45,45]"      (shorthand + family)
+  layuplab micro --Ef 40 --Gf 8 --nuf 0.35 --Em 0.5 --Gm 0.2 --num 0.3 --Vf 0.55 --spread 0.05
+  layuplab qbar -m "as4 tape" --angles 0,45,-45,90 --errors 1.5,3,4.5 --units US
+  layuplab order "[0/45/-45/90/22.5/-22.5]s" -m "as4 tape" --term D66
+  layuplab lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units US --rule10
+  layuplab tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
+
+`crago-cla` is the same program as `layuplab`.
 """
 from __future__ import annotations
 
@@ -15,11 +22,13 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from . import __version__
 from .analysis import LoadCase, Settings, analyze
 from .clt import Laminate
 from .failure import CRITERIA
-from .layup import format_layup, parse_layup
+from .layup import compact_notation, format_layup, laminate_family, parse_layup
 from .materials import (LIBRARY, Units, get_material, material_to_record, user_material_dirs,
                         user_materials)
 from .report import to_html, to_json, to_text
@@ -104,13 +113,199 @@ def _materials(args) -> int:
 
 def _parse(args) -> int:
     a = parse_layup(args.layup)
+    f = laminate_family(a)
     print(f"{args.layup}  ->  [{format_layup(a)}]   ({len(a)} plies, ply 1 = top)")
+    print(f"shorthand: {compact_notation(a)}")
+    print(f"family 0/±45/90: {f['0']:.1f} / {f['45']:.1f} / {f['90']:.1f} %" + (f"   other angles {f['other']:.1f} %" if f["other"] else ""))
+    return 0
+
+
+def _floats(text: str) -> list[float]:
+    return [float(x) for x in str(text).replace(";", ",").replace(" ", ",").split(",") if x.strip()]
+
+
+def _micro(args) -> int:
+    from .micromechanics import property_estimates, sensitivity
+    kw = dict(E1f=args.Ef, G12f=args.Gf, nu12f=args.nuf, Em=args.Em, num=args.num, E2f=args.E2f, Gm=args.Gm)
+    vfs = [args.Vf - args.spread, args.Vf, args.Vf + args.spread] if args.spread else [args.Vf]
+    rows = [property_estimates(Vf=v, **kw) for v in vfs]
+    names = [("E1_rom", "E1   rule of mixtures"), ("nu12_rom", "nu12 rule of mixtures"),
+             ("E2_irom", "E2   inverse rule of mixtures"), ("E2_ht", "E2   Halpin-Tsai (xi=2)"),
+             ("G12_irom", "G12  inverse rule of mixtures"), ("G12_ht", "G12  Halpin-Tsai (xi=1)")]
+    print("Micromechanics (same stiffness units as the inputs)" + ("" if args.Gm else
+          f";  Gm = Em/(2(1+num)) = {rows[0]['Gm']:.4g}"))
+    print(f"{'':32s}" + "".join(f"{'Vf = ' + format(r['Vf'], '.3g'):>14s}" for r in rows))
+    for k, lab in names:
+        print(f"{lab:32s}" + "".join(f"{r[k]:>14.5g}" for r in rows))
+    if len(rows) == 3:
+        sens = sensitivity(rows[1], rows[0], rows[2])
+        print("\nChange from the nominal Vf:")
+        for k, lab in names:
+            lo, hi = sens[k]
+            print(f"  {lab:30s} {lo:+7.2f} %  /  {hi:+7.2f} %")
+    return 0
+
+
+def _qbar(args) -> int:
+    from .clt import Qbar
+    u = Units(args.units or "SI")
+    mf, mu = u.modulus
+    m = get_material(args.material or "T300/5208")
+    Q = m.Q()
+    errs = _floats(args.errors) if args.errors else []
+    print(f"{m.name}   [Q] and [Q-bar] in {mu}")
+    print("[Q]\n" + "\n".join("  " + "".join(f"{v * mf:>12.5g}" for v in row) for row in Q))
+    for a in _floats(args.angles):
+        nominal = Qbar(Q, a)
+        print(f"\n[Q-bar] at {a:g} deg")
+        print("\n".join("  " + "".join(f"{v * mf:>12.5g}" for v in row) for row in nominal))
+        for e in errs:
+            for s in (+1, -1):
+                q = Qbar(Q, a + s * e)
+                d = [(q[i, j] - nominal[i, j]) * mf for i, j in ((0, 0), (1, 1), (0, 1), (2, 2), (0, 2), (1, 2))]
+                print(f"    {a + s * e:>7g} deg  Q11 {q[0, 0] * mf:9.5g}  Q22 {q[1, 1] * mf:9.5g}  Q12 {q[0, 1] * mf:9.5g}  "
+                      f"Q66 {q[2, 2] * mf:9.5g}  Q16 {q[0, 2] * mf:9.4g}  Q26 {q[1, 2] * mf:9.4g}   "
+                      f"(dQ11 {d[0]:+.4g}, dQ16 {d[4]:+.4g})")
+    return 0
+
+
+def _order(args) -> int:
+    from .design import stacking_order_search
+    u = Units(args.units or "SI")
+    lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    r = stacking_order_search(lam, args.term, maximize=not args.minimize)
+    f, lab = u.D_unit
+    goal = "smallest" if args.minimize else "largest"
+    print(f"{r.n_orders:,} distinct orders searched ({'half-stack, kept symmetric' if r.symmetric else 'full stack'}). "
+          f"{goal} {args.term}:")
+    for c in r.best:
+        print(f"  {c.value * f:12.5g} {lab}   {c.notation}")
+    if r.n_ties > 1:
+        print(f"  ({r.n_ties} orders share the best value)")
+    print(f"  current order: {r.current * f:.5g} {lab};  opposite extreme: {r.worst.value * f:.5g} {lab}  {r.worst.notation}")
+    return 0
+
+
+def _lightest(args) -> int:
+    from .design import lightest_layup
+    u = Units(args.units or "SI")
+    N = [u.to_internal_force_res(float(getattr(args, k) or 0.0)) for k in ("Nx", "Ny", "Nxy")]
+    M = [u.to_internal_moment_res(float(getattr(args, k) or 0.0)) for k in ("Mx", "My", "Mxy")]
+    load = LoadCase(N=tuple(N), M=tuple(M), dT=u.to_internal_dtemp(float(args.dT or 0.0)))
+    st = Settings(criterion=args.criterion or "hashin")
+    t_ply = float(args.t_ply) / u.length[0] if args.t_ply else None
+    r = lightest_layup(args.material or "T300/5208", load, st, angles=_floats(args.angles),
+                       balanced=not args.unbalanced, allow_odd=not args.even_only, max_plies=args.max_plies,
+                       required_R=args.R, min_family=10.0 if args.rule10 else 0.0, t_ply=t_ply)
+    if r.n_plies is None:
+        print(f"No layup up to {args.max_plies} plies reaches R >= {args.R:g} ({r.evaluated:,} candidates).")
+    else:
+        print(f"Fewest plies: {r.n_plies}  ({r.evaluated:,} candidates checked, R >= {args.R:g} required)")
+        for c in r.passing:
+            f = c.family
+            print(f"  {c.notation:28s} R = {c.R:7.4g}  {c.mode:3s} plies {c.critical_plies}   "
+                  f"family {f['0']:.0f}/{f['45']:.0f}/{f['90']:.0f}")
+    print("Best at each ply count: " + ",  ".join(f"{n}: R {c.R:.3g}" for n, c in sorted(r.best_by_count.items())))
+    return 0
+
+
+def _tube(args) -> int:
+    from .design import lightest_layup
+    from .tube import TubeGeometry, TubeLoads, check_tube, station_loads
+    u = Units(args.units or "SI")
+    lf, lu = u.length
+    ff, fu = u.B_unit            # force (N or lbf)
+    mf_, mu_ = u.D_unit          # moment (N·mm or lbf·in)
+    nf, nu = u.force_res
+    geom = TubeGeometry(OD=args.OD / lf, L=args.L / lf)
+    loads = TubeLoads(T=(args.T or 0.0) / mf_, P=(args.P or 0.0) / ff, V=(args.V or 0.0) / ff)
+    dT = u.to_internal_dtemp(float(args.dT or 0.0))
+    st = Settings(criterion=args.criterion or "hashin")
+    if args.lightest:
+        r = lightest_layup(args.material or "T300/5208", lambda h: station_loads(geom, loads, h, args.x / lf, min(args.stations, 24), dT),
+                           st, angles=_floats(args.angles), min_family=10.0 if args.rule10 else 0.0, max_plies=args.max_plies)
+        if r.n_plies is None:
+            print(f"No wall up to {args.max_plies} plies reaches R >= 1 ({r.evaluated:,} layups checked).")
+        else:
+            print(f"Thinnest wall: {r.n_plies} plies ({r.evaluated:,} layups checked; ply order does not change R under membrane loads)")
+            for c in r.passing:
+                print(f"  {c.notation:34s} R = {c.R:7.4g}  {c.mode}")
+        return 0
+    if not args.layup:
+        print("error: give the wall layup, or use --lightest", file=sys.stderr)
+        return 2
+    lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    r = check_tube(lam, geom, loads, st, x=args.x / lf, n=args.stations, dT=dT)
+    c = r.critical
+    print(f"Tube OD {args.OD:g} {lu}, L {args.L:g} {lu}; wall {lam.notation}: {len(lam.plies)} plies, h = {lam.h * lf:.5g} {lu}, "
+          f"mid-surface radius {r.radius * lf:.5g} {lu}")
+    print(f"Station x = {args.x:g} {lu} from the root: bending moment {r.moment * mf_:.6g} {mu_}")
+    print(f"EA = {r.EA * ff:.5g} {fu}   EI = {r.EI * mf_ * lf:.5g}   GJ = {r.GJ * mf_ * lf:.5g} {fu}·{lu}²")
+    print(f"Tip deflection {r.tip_deflection * lf:.5g} {lu} (bending {r.tip_deflection_bending * lf:.5g}); tip twist {r.tip_twist_deg:.4g} deg; "
+          f"axial stretch {r.stretch * lf:.4g} {lu}")
+    print(f"\n{'theta':>7} {'Nx (' + nu + ')':>16} {'Nxy (' + nu + ')':>16} {'R':>9}  mode")
+    step = max(1, len(r.stations) // 12)
+    for i, s_ in enumerate(r.stations):
+        if i % step == 0 or s_ is c:
+            print(f"{s_.theta:7.2f} {s_.Nx * nf:16.6g} {s_.Nxy * nf:16.6g} {s_.R:9.4g}  {s_.mode}{'   <- critical' if s_ is c else ''}")
+    print(f"\nCritical: theta = {c.theta:g} deg, R = {c.R:.4g} (margin {c.R - 1:+.4g}), {c.mode} in plies {c.plies}")
+    print("Shell buckling is not included.")
+    return 0
+
+
+def _section(args) -> int:
+    from .cad import (ThinWallSection, cantilever_loads, check_section, read_cad, sections_along)
+    u = Units(args.units or "SI")
+    lf, lu = u.length
+    ff, fu = u.B_unit
+    mf_, mu_ = u.D_unit
+    nf, nu = u.force_res
+    mesh = read_cad(args.file)
+    fr = _floats(args.stations)
+    if mesh.units_note.endswith("millimetres") and lf != 1.0:
+        mesh.vertices = mesh.vertices * lf                       # STEP/IGES come back in mm: show them in --units
+    res = sections_along(mesh, stations=fr, mode=args.mode)
+    note = ("STEP/IGES units converted by OpenCascade" if mesh.units_note.endswith("millimetres")
+            else f"STL has no units; lengths are read as {lu} (use --units to match the CAD export)")
+    print(f"{args.file}: {len(mesh.vertices):,} vertices, {len(mesh.triangles):,} triangles. {note}.")
+    ax = res["axis"]
+    print(f"Beam axis (largest extent) ({ax[0]:.4f}, {ax[1]:.4f}, {ax[2]:.4f}), length {res['length']:.5g} {lu}")
+    lam = None
+    if args.layup:
+        lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    for stn in res["stations"]:
+        head = f"\nStation {stn['fraction']:.3g} of the length (x = {stn['x']:.5g} {lu} from the axis start)"
+        if "wall" not in stn:
+            print(head + ": the plane does not cut a closed section" + (f" ({stn['open_chains']} open chains: is the mesh watertight?)" if stn["open_chains"] else ""))
+            continue
+        wall = stn["wall"]
+        t_geo = float(np.median(wall["thickness"])) if wall["thickness"] is not None else None
+        t = lam.h * lf if lam is not None else (t_geo or 0.0)          # in the file's length units
+        if not t:
+            print(head + ": surface model; give --layup so the wall thickness is known")
+            continue
+        sec = ThinWallSection(wall["midline"], t)
+        print(head + f": {len(stn['loops'])} loop(s), {wall['mode']} wall" + (f", CAD wall {t_geo:.4g} {lu}" if t_geo else "")
+              + (f" (min {wall['thickness'].min():.4g}, max {wall['thickness'].max():.4g})" if t_geo else ""))
+        print(f"  mid-line perimeter {sec.perimeter:.5g} {lu}, enclosed area {sec.enclosed:.5g} {lu}², wall t used {t:.4g} {lu}")
+        print(f"  Iuu {sec.Iuu:.5g}  Iww {sec.Iww:.5g}  Iuw {sec.Iuw:.4g} {lu}⁴   J {sec.J:.5g} {lu}⁴")
+        if lam is not None and (args.P or args.T or args.Fu or args.Fw):
+            # the laminate check runs in internal units (N, mm): convert the file's geometry and the loads
+            sec_mm = ThinWallSection(wall["midline"] / lf, lam.h)
+            loads_mm = cantilever_loads(res["length"] / lf, stn["x"] / lf, P=(args.P or 0.0) / ff, T=(args.T or 0.0) / mf_,
+                                        Fu=(args.Fu or 0.0) / ff, Fw=(args.Fw or 0.0) / ff)
+            chk = check_section(lam, sec_mm, loads_mm, Settings(criterion=args.criterion or "hashin"),
+                                dT=u.to_internal_dtemp(float(args.dT or 0.0)), every=max(1, len(sec_mm.midline) // 72))
+            k = chk.critical
+            pu, pw = chk.points[k] * lf
+            print(f"  critical point (u, w) = ({pu:.4g}, {pw:.4g}) {lu}: Nx {chk.Nx[k] * nf:.6g}, Nxy {chk.Nxy[k] * nf:.6g} {nu}; "
+                  f"R = {chk.R[k]:.4g} (margin {chk.R[k] - 1:+.4g}), {chk.mode} in plies {chk.plies}")
     return 0
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="layuplab", description="Composite laminate analysis (CLT + failure + cascade).")
-    p.add_argument("--version", action="version", version=f"layuplab {__version__}")
+    p = argparse.ArgumentParser(prog="crago-cla", description="Crago's CLA (Composite Layer Analysis): CLT, failure and cascade.")
+    p.add_argument("--version", action="version", version=f"Crago's CLA {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("analyze", help="analyze a laminate")
@@ -142,9 +337,85 @@ def main(argv=None) -> int:
     m.add_argument("--units", choices=("SI", "US"))
     m.set_defaults(func=_materials)
 
-    q = sub.add_parser("parse", help="expand a stacking-sequence string")
+    q = sub.add_parser("parse", help="expand a stacking-sequence string; print its shorthand and family")
     q.add_argument("layup")
     q.set_defaults(func=_parse)
+
+    mi = sub.add_parser("micro", help="lamina E1, E2, G12, nu12 from fiber and matrix properties")
+    for k, h in (("Ef", "fiber axial modulus"), ("Gf", "fiber shear modulus"), ("nuf", "fiber Poisson ratio"),
+                 ("Em", "matrix modulus"), ("num", "matrix Poisson ratio"), ("Vf", "fiber volume fraction (0-1)")):
+        mi.add_argument(f"--{k}", type=float, required=True, help=h)
+    mi.add_argument("--E2f", type=float, help="fiber transverse modulus (default = Ef)")
+    mi.add_argument("--Gm", type=float, help="matrix shear modulus (default Em/(2(1+num)))")
+    mi.add_argument("--spread", type=float, default=0.0, help="also evaluate Vf ± spread (e.g. 0.05)")
+    mi.set_defaults(func=_micro)
+
+    qb = sub.add_parser("qbar", help="[Q] and [Q-bar] at any angles, with optional orientation errors")
+    qb.add_argument("-m", "--material")
+    qb.add_argument("--angles", required=True, help="comma-separated angles, e.g. 0,45,-45,90,22.5,-22.5")
+    qb.add_argument("--errors", help="orientation errors to add and subtract, e.g. 1.5,3,4.5")
+    qb.add_argument("--units", choices=("SI", "US"))
+    qb.set_defaults(func=_qbar)
+
+    o = sub.add_parser("order", help="best stacking order of a laminate's plies for one D term")
+    o.add_argument("layup")
+    o.add_argument("-m", "--material")
+    o.add_argument("--term", default="D66", choices=("D11", "D22", "D12", "D66", "D16", "D26", "bend_twist"))
+    o.add_argument("--minimize", action="store_true", help="minimize instead of maximize")
+    o.add_argument("--units", choices=("SI", "US"))
+    o.set_defaults(func=_order)
+
+    lt = sub.add_parser("lightest", help="fewest symmetric plies that carry a load case")
+    lt.add_argument("-m", "--material")
+    lt.add_argument("--t-ply", dest="t_ply", type=float)
+    for k in ("Nx", "Ny", "Nxy", "Mx", "My", "Mxy"):
+        lt.add_argument(f"--{k}", type=float)
+    lt.add_argument("--dT", type=float, help="service minus stress-free temperature")
+    lt.add_argument("-c", "--criterion", choices=CRITERIA)
+    lt.add_argument("--angles", default="0,45,90", help="angles to use (±θ pairs for θ other than 0/90)")
+    lt.add_argument("--unbalanced", action="store_true", help="allow +θ and -θ independently")
+    lt.add_argument("--even-only", dest="even_only", action="store_true", help="no odd ply counts")
+    lt.add_argument("--rule10", action="store_true", help="at least 10%% of each family in --angles")
+    lt.add_argument("--max-plies", dest="max_plies", type=int, default=16)
+    lt.add_argument("--R", type=float, default=1.0, help="required first-ply failure factor (default 1)")
+    lt.add_argument("--units", choices=("SI", "US"))
+    lt.set_defaults(func=_lightest)
+
+    tb = sub.add_parser("tube", help="thin-walled cantilever tube under torque, axial load and a tip load")
+    tb.add_argument("layup", nargs="?", help="wall laminate (ply 1 = outer surface); omit with --lightest")
+    tb.add_argument("-m", "--material")
+    tb.add_argument("--OD", type=float, required=True, help="outer diameter (mm or in)")
+    tb.add_argument("--L", type=float, required=True, help="length, root to tip")
+    tb.add_argument("--T", type=float, help="torque (N·mm or in·lbf)")
+    tb.add_argument("--P", type=float, help="axial load, tension positive (N or lbf)")
+    tb.add_argument("--V", type=float, help="tip load, downward positive (N or lbf)")
+    tb.add_argument("--x", type=float, default=0.0, help="station from the root (default 0, the root)")
+    tb.add_argument("--stations", type=int, default=72, help="stations around the circumference (default 72)")
+    tb.add_argument("--dT", type=float, help="service minus stress-free temperature")
+    tb.add_argument("-c", "--criterion", choices=CRITERIA)
+    tb.add_argument("--units", choices=("SI", "US"))
+    tb.add_argument("--lightest", action="store_true", help="find the thinnest wall instead of checking one")
+    tb.add_argument("--angles", default="0,45,90")
+    tb.add_argument("--rule10", action="store_true")
+    tb.add_argument("--max-plies", dest="max_plies", type=int, default=60)
+    tb.set_defaults(func=_tube)
+
+    sc = sub.add_parser("section", help="cut an STL part into cross-sections; section properties and wall checks")
+    sc.add_argument("file", help="STL, STEP or IGES file exported from NX, SolidWorks, CATIA, Creo, ... "
+                                 "(STEP/IGES need Node.js and  npm install occt-import-js)")
+    sc.add_argument("--stations", default="0,0.25,0.5,0.75,1", help="fractions of the length to cut at")
+    sc.add_argument("--mode", choices=("auto", "solid", "surface"), default="auto",
+                    help="solid: two faces per wall; surface: one loop is the mid-line")
+    sc.add_argument("--layup", help="wall laminate for the check (ply 1 = outer surface)")
+    sc.add_argument("-m", "--material")
+    sc.add_argument("--P", type=float, help="axial tip load, tension positive")
+    sc.add_argument("--T", type=float, help="tip torque")
+    sc.add_argument("--Fu", type=float, help="tip force along section u")
+    sc.add_argument("--Fw", type=float, help="tip force along section w (downward is negative)")
+    sc.add_argument("--dT", type=float)
+    sc.add_argument("-c", "--criterion", choices=CRITERIA)
+    sc.add_argument("--units", choices=("SI", "US"), help="units of the STL coordinates and the loads")
+    sc.set_defaults(func=_section)
 
     args = p.parse_args(argv)
     return args.func(args)

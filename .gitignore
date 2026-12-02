@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .venv/
 /report*.html
+ui/tests/_cad/
+node_modules/

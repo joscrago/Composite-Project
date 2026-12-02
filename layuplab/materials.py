@@ -5,7 +5,7 @@ browser app. Users can add their own materials as JSON files (see ``material_fro
 in ``~/.layuplab/materials/``, in ``./materials/`` or in the folder named by the
 ``LAYUPLAB_MATERIALS`` environment variable.
 
-Internal unit system (used everywhere in LayupLab):
+Internal unit system (used everywhere in Crago's CLA):
     stress / modulus ............ MPa  (N/mm^2)
     length / thickness .......... mm
     force resultant N ........... N/mm
@@ -140,8 +140,10 @@ class Lamina:
 # ---------------------------------------------------------------------------
 # Material records (JSON) <-> Lamina, with unit conversion
 # ---------------------------------------------------------------------------
-MSI, KSI, INCH = 6894.757, 6.894757, 25.4
-LB_IN3 = 27.679905          # lb/in^3 -> g/cm^3
+LBF, INCH = 4.4482216152605, 25.4               # exact: 1 lbf in N, 1 in in mm
+KSI = 1000.0 * LBF / INCH ** 2                  # 6.894757293... MPa
+MSI = 1000.0 * KSI
+LB_IN3 = 453.59237 / 16.387064                  # lb/in^3 -> g/cm^3 (exact)
 # per-field factor from the record's units to internal units (MPa, mm, 1/degC, strain, g/cm^3)
 _TO_INTERNAL = {
     "SI": {"mod": 1000.0, "str": 1.0, "len": 1.0, "cte": 1e-6, "eps": 1e-6, "rho": 1.0},
@@ -233,7 +235,8 @@ ALIASES = {
     "eglass": "E-glass/epoxy", "e-glass": "E-glass/epoxy", "glass/epoxy": "E-glass/epoxy",
     "e-glass/epoxy": "E-glass/epoxy",
     "kevlar": "Kevlar49/epoxy", "kevlar49": "Kevlar49/epoxy", "kevlar49/epoxy": "Kevlar49/epoxy",
-    "as4 tape": "AS4/3501-6 tape (AE project)", "as4/3501-6 tape": "AS4/3501-6 tape (AE project)",
+    "as4 tape": "AS4/3501-6 tape (AE project)", "as4 tape rt": "AS4/3501-6 tape (AE project)",
+    "as4 tape -65f": "AS4/3501-6 tape -65F dry (AE project)", "as4 tape 250f": "AS4/3501-6 tape 250F dry (AE project)", "as4/3501-6 tape": "AS4/3501-6 tape (AE project)",
     "as4 cloth": "AS4/3501-6 cloth (AE project)", "as4/3501-6 cloth": "AS4/3501-6 cloth (AE project)",
 }
 
@@ -294,11 +297,11 @@ class Units:
     # (factor to multiply internal value by, label)
     @property
     def stress(self):
-        return (1.0, "MPa") if self.system == "SI" else (1 / 6.894757, "ksi")
+        return (1.0, "MPa") if self.system == "SI" else (1 / KSI, "ksi")
 
     @property
     def modulus(self):
-        return (1e-3, "GPa") if self.system == "SI" else (1 / 6894.757, "Msi")
+        return (1e-3, "GPa") if self.system == "SI" else (1 / MSI, "Msi")
 
     @property
     def length(self):
@@ -306,19 +309,19 @@ class Units:
 
     @property
     def force_res(self):  # N/mm -> lbf/in
-        return (1.0, "N/mm") if self.system == "SI" else (1 / 0.1751268, "lbf/in")
+        return (1.0, "N/mm") if self.system == "SI" else (INCH / LBF, "lbf/in")
 
     @property
     def moment_res(self):  # N*mm/mm = N -> in*lbf/in = lbf
-        return (1.0, "N·mm/mm") if self.system == "SI" else (1 / 4.448222, "in·lbf/in")
+        return (1.0, "N·mm/mm") if self.system == "SI" else (1 / LBF, "in·lbf/in")
 
     @property
     def B_unit(self):  # N*mm/mm per curvature... B maps curvature (1/mm) to N (N/mm): units N
-        return (1.0, "N") if self.system == "SI" else (1 / 4.448222, "lbf")
+        return (1.0, "N") if self.system == "SI" else (1 / LBF, "lbf")
 
     @property
     def D_unit(self):  # N*mm
-        return (1.0, "N·mm") if self.system == "SI" else (1 / (4.448222 * 25.4), "lbf·in")
+        return (1.0, "N·mm") if self.system == "SI" else (1 / (LBF * INCH), "lbf·in")
 
     @property
     def cte(self):  # 1/degC -> micro/degF

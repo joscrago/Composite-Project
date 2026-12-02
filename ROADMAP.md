@@ -1,4 +1,4 @@
-# LayupLab roadmap (≈ 2 months)
+# Crago's CLA (Composite Layer Analysis) roadmap (≈ 2 months)
 
 Each phase ends with something demonstrable: a passing test suite, a report, or a screenshot for the README.
 
@@ -24,11 +24,24 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] Full property entry in the app (stiffness, strengths, strain allowables, CTE, CME, thickness, density)
 - [x] Woven-fabric plies: warp/fill failure labels, weave drawn in the ply stack, fabric counted toward both directions in the 10% rule
 
+## Phase 0.4: Crago's CLA, homework coverage and results export ✅ (done)
+- [x] Renamed the app to Crago's CLA (Python package still `layuplab`; CLI also `crago-cla`)
+- [x] Notation: leading multipliers `2(45,0,-45)`, odd symmetric `os`, outer parentheses; shortest-code shorthand and 0/±45/90 family for any ply list
+- [x] AS4/3501-6 tape at −65 °F, RT and 250 °F dry; course CTE (α₁ = 0.4, α₂ = 15 µε/°F)
+- [x] Tools: micromechanics with Vf sensitivity, [Q̄] at any angle with orientation errors, stacking-order search for a D term, lightest-layup search (exhaustive; exact fast screen in the browser)
+- [x] Results workbook (Excel, 9 sheets, named ABD ranges) and MATLAB/Octave script, one consistent unit set
+- [x] Homework problems in the Example menu; homework regression tests
+
 ## Design project: AS4/3501-6 cantilever tube (due 2026-12-10)
-- [ ] Tube module: running loads N and M around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; check every station with the laminate tools
+- [x] Tube module: running loads around the circumference of the 8 in OD × 36 in tube from torsion, axial load and tip bending; first-ply failure at every station; EA, EI, GJ, tip deflection and twist; thinnest wall (v0.5)
+- [x] NASTRAN/PATRAN-style .f06 output for a laminate and for every tube station (v0.5)
+- [ ] Hand-calculation document for the design project (Claude doc)
+- [ ] Settle the design criterion with residual stress (90° plies crack under the 350 °F cure residual alone with max strain)
 - [ ] Shell buckling (torsion, axial, bending) with the knockdown factors used in class
 - [ ] Region sizing and ply drops along the length; minimum gauge and drop rules from class
+- [ ] Multi-region laminate table (HW7 style): guide laminate, ply drops between regions, family targets with tolerances, border checks
 - [ ] Mass and margin summary for the write-up
+- [ ] .f06 from the Python CLI (the browser app writes it now)
 - [ ] Confirm the cloth ply thickness (0.0077 in assumed) and densities with the course data
 
 ## Phase 1 (weeks 1–2): Match the course and your own data
@@ -48,10 +61,15 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 
 ## Phase 3 (weeks 5–6): Usability
 - [x] ~~Web UI~~ (done in v0.2 as a static single-file app; host it on GitHub Pages for a shareable portfolio link)
+- [x] Formal drawing-sheet interface (v0.8): section view with fiber-angle hatching, title block, revision-style event table, drafting-scale load slider; settings for theme, density, number format, plot style, layout and material colors
+- [x] Brand identity (v0.9): face mark ([+45/90/−45/0]s laminate in profile) for the app icon, top bar, title block and favicon; C·L·A contour monogram for the startup screen; interface icons; all drawn by `ui/brand.py`
 - [ ] Hot/wet knockdowns of matrix-dominated properties (from the Environmental Effects notes)
 - [ ] Ply-drop / tapered-region analysis (Global Laminate Design notes)
 - [ ] Batch mode: CSV of load cases → summary table of margins (envelope of all cases)
-- [ ] Geometry import for non-circular sections and other shapes (section file → running loads per station)
+- [x] CAD groundwork (v0.6): STL import, beam-axis detection, slicing into sections, wall mid-line and thickness, thin-walled section properties, general single-cell closed-section running loads and wall checks (CLI `section`)
+- [x] CAD import in the app (v0.7): STL, STEP and IGES (OpenCascade WebAssembly, occt-import-js), sections shaded by R, a 3-D section view, a section .f06; STEP/IGES in the Python CLI through Node.js
+- [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
+- [ ] NASTRAN round trip: write PCOMP/MAT8 (.bdf) for PATRAN, read element forces back from .f06 for ply checks
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)
 
 ## Phase 4 (weeks 7–8): Verification and presentation
