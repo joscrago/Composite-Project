@@ -9,7 +9,7 @@ description = "Composite laminate analysis: Classical Laminate Theory, hygrother
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["numpy>=1.23", "matplotlib>=3.6"]
+dependencies = ["numpy>=1.23", "matplotlib>=3.6", "scipy>=1.9"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

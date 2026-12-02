@@ -1305,12 +1305,15 @@
     cad: { raw: null, name: "", format: "", unitsKnown: false, fileUnits: null, axis: "auto", root: "start", mode: "auto", stations: "0, 0.25, 0.5, 0.75, 1",
            P: 65000 * 4.4482216152605, T: 275000 * 4.4482216152605 * 25.4, Fdown: 8000 * 4.4482216152605, Fside: 0, sel: 0, busy: "", error: "", demo: "",
            result: null, cacheKey: "", sections: null },
+    // shell FE model: the deck (file text, or a sample built from the current laminate) and the last result
+    fem: { text: "", name: "", sample: "", dTmode: "residual", color: "R", deform: true, sel: null, sid: null, view: null,
+           result: null, key: "", pending: "", running: false, error: "", runError: "", seconds: 0 },
   };
   let toolsUnits = null;
   const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
   function tabTools(el, force) {
     if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
-    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderCad();
+    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderFem(); renderCad();
   }
   function buildTools(el) {
     const u = U(), mu = u.modulus, ms = toolState.micro;
@@ -1325,6 +1328,7 @@
           <div class="field"><label for="tt-n">Stations around</label><input id="tt-n" type="number" min="4" max="360" step="1" value="${toolState.tube.n}"></div></div>
         <div class="row-actions"><button class="btn" id="tt-f06">Download tube .f06</button><button class="btn" id="tt-light">Find lightest tube wall</button><span class="tool-progress" id="tt-progress" aria-live="polite"></span></div>
         <div id="tt-out"></div><div id="tt-light-out"></div></div>
+      ${femToolHTML()}
       ${cadToolHTML(u)}
       <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
         <div class="tool-in">
@@ -1390,6 +1394,7 @@
     $("#tt-f06", el).addEventListener("click", exportTubeF06);
     $("#tt-light", el).addEventListener("click", runTubeLight);
     wireCad(el);
+    wireFem(el);
     el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
   }
   function renderMicro() {
@@ -1689,6 +1694,321 @@
     download(`crago_cla_${slug().replace(/[^\w]/g, "_")}.m`, L.join("\n") + "\n", "text/plain");
   }
 
+  // ------------------------------------------------------------------ shell FE model from a NASTRAN / PATRAN bulk data file
+  // The solve runs in a background worker built from this page's own engine.js and fem.js, so a big model does not
+  // freeze the page; if the browser refuses the worker, it runs on the page instead.
+  const FE_SAMPLES = [["", "None"], ["tube", "Design-project tube, current laminate"], ["plate", "Plate under pressure, current laminate"], ["roof", "Scordelis–Lo roof (benchmark)"]];
+  function femToolHTML() {
+    const f = toolState.fem, u = U();
+    const sel = (id, opts, v, lab) => `<div class="field"><label for="${id}">${lab}</label><select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
+    return `<div class="tool" id="tool-fem"><h3>Shell model from PATRAN or NASTRAN: a finite element check</h3>
+        <p class="hint">Open a NASTRAN bulk data file (.bdf, .dat or .nas, as PATRAN, Femap, HyperMesh or Simcenter write it) meshed with CQUAD4 and CTRIA3 shells. The app solves it with its own laminated shell elements (linear static, like SOL 101) and checks every ply of every element with the sidebar criterion. It reads PCOMP, PSHELL, MAT8 and MAT1 properties; FORCE, MOMENT, PLOAD4 (including angled pressure), PLOAD, GRAV and LOAD combinations; SPC, SPC1 and SPCD supports; RBE2 and RBE3; TEMP and TEMPD; coordinate systems; and every subcase. Results are in the file's own units. Cards it does not use are listed and skipped. The file stays on your computer.</p>
+        <p class="hint">Temperatures: as the cure residual, each ply carries the residual stress of its free laminate, as elsewhere in the app (the part was cured, then mounted). As a load, the change acts like a NASTRAN TEMPD and the supports resist it. The file's own TEMP and TEMPD loads always apply. Use the file's temperature units.</p>
+        <div class="fields three">
+          <div class="field"><label for="tf-file">Model file <span class="unit">.bdf .dat .nas</span></label><input id="tf-file" type="file" accept=".bdf,.dat,.nas,.bulk,.blk,.txt"></div>
+          ${sel("tf-sample", FE_SAMPLES, f.sample, "Sample model")}
+          ${sel("tf-dt", [["residual", `Sidebar ΔT ${fmt(dT() * u.dtemp[0], 4)} ${u.dtemp[1]} as the cure residual`], ["load", `Sidebar ΔT ${fmt(dT() * u.dtemp[0], 4)} ${u.dtemp[1]} as a load on every element`], ["file", "Only the file's TEMP and TEMPD cards"]], f.dTmode, "Temperatures")}
+        </div>
+        <div class="row-actions"><button class="btn" id="tf-f06">Download .f06</button><button class="btn" id="tf-bdf">Download the .bdf</button><span class="tool-progress" id="tf-progress" aria-live="polite"></span></div>
+        <div id="tf-out"></div></div>`;
+  }
+  function wireFem(el) {
+    const f = toolState.fem;
+    $("#tf-file", el).addEventListener("change", async e => {
+      const file = e.target.files && e.target.files[0]; if (!file) return;
+      try { Object.assign(f, { text: await file.text(), name: file.name, sample: "", sel: null, sid: null, view: null, error: "" }); }
+      catch (err) { f.error = "Could not read the file: " + err.message; }
+      const s = $("#tf-sample"); if (s) s.value = "";
+      renderFem();
+    });
+    $("#tf-sample", el).addEventListener("change", e => { Object.assign(f, { sample: e.target.value, text: "", name: "", sel: null, sid: null, view: null, error: "" }); renderFem(); });
+    $("#tf-dt", el).addEventListener("change", e => { f.dTmode = e.target.value; renderFem(); });
+    $("#tf-f06", el).addEventListener("click", femF06);
+    $("#tf-bdf", el).addEventListener("click", () => { const t = femText(); if (!t) { toast("Load a model or pick a sample first"); return; } download(femFileName(".bdf"), t, "text/plain"); });
+    const out = $("#tf-out", el);
+    out.addEventListener("change", e => {
+      if (e.target.id === "tf-sid") { f.sid = +e.target.value; f.sel = null; drawFemOut(); }
+    });
+    out.addEventListener("click", e => {
+      const b = e.target.closest("[data-fe]"); if (b) { const [k, v] = b.dataset.fe.split(":"); if (k === "color") f.color = v; if (k === "deform") f.deform = v === "on"; if (k === "reset") f.view = null; drawFemOut(); return; }
+      const r = e.target.closest("[data-eid]"); if (r) { f.sel = +r.dataset.eid; drawFemOut(); }
+    });
+    out.addEventListener("keydown", e => { const r = e.target.closest("[data-eid]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); f.sel = +r.dataset.eid; drawFemOut(); } });
+  }
+  const femFileName = ext => (toolState.fem.name ? toolState.fem.name.replace(/\.[^.]+$/, "") : "crago_cla_" + (toolState.fem.sample || "model")).replace(/[^\w.-]+/g, "_") + ext;
+  // the deck to solve: the loaded file, or a sample built from the current laminate in the page's units
+  function femText() {
+    const f = toolState.fem; if (f.text) return f.text; if (!f.sample) return "";
+    const us = state.units === "US", units = us ? "US" : "SI", L = us ? 1 / 25.4 : 1, F = us ? 1 / 4.4482216152605 : 1;
+    if (f.sample === "roof") return LLFEM.scordelisLoBdf(12);
+    if (!lam) throw new Error("Enter a valid stacking sequence first: the sample model uses the current laminate.");
+    const plies = lam.plies.map(p => ({ angle: p.angle, mat: p.mat, t: p.t }));
+    if (f.sample === "tube") {
+      const t = toolState.tube;
+      return LLFEM.tubeBdf({ plies, units, OD: t.OD * L, L: t.L * L, T: t.T * F * L, P: t.P * F, V: t.V * F, angled: [t.V * F, 0, 0.6, -0.8], nCirc: 36, nLen: 24 });
+    }
+    return LLFEM.plateBdf({ plies, units, a: us ? 12 : 300, b: us ? 8 : 200, nx: 18, ny: 12, bc: "ss", pressure: us ? -10 : -0.07,
+      title: "Simply supported laminated plate", label: `Uniform pressure, ${us ? "10 psi" : "0.07 MPa"} downward (-z)` });
+  }
+  let femWorkerObj = null, femJobId = 0, femFull = null;
+  // runs inside the worker (its source is copied into the worker script)
+  function femWorkerMain() {
+    let last = null;
+    self.onmessage = e => {
+      const d = e.data;
+      try {
+        if (d.cmd === "solve") {
+          last = LLFEM.solve(LLFEM.readBdf(d.text), Object.assign({}, d.opts, { onProgress: (stage, x) => self.postMessage({ id: d.id, stage, x }) }));
+          self.postMessage({ id: d.id, result: LLFEM.pack(last) });
+        } else if (d.cmd === "f06") self.postMessage({ id: d.id, text: LLFEM.f06(last, d.opts) });
+      } catch (err) { self.postMessage({ id: d.id, error: String((err && err.message) || err) }); }
+    };
+  }
+  function femWorker() {
+    if (femWorkerObj !== null) return femWorkerObj;
+    try {
+      const src = ["src-engine", "src-fem"].map(id => document.getElementById(id).textContent).join("\n;\n") + `\n;(${femWorkerMain.toString()})();`;
+      femWorkerObj = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+    } catch (e) { femWorkerObj = false; }
+    return femWorkerObj;
+  }
+  // one request at a time: a new solve stops the one still running
+  function femCall(msg, onProgress) {
+    const id = ++femJobId;
+    if (msg.cmd === "solve" && femWorkerObj && toolState.fem.running) { femWorkerObj.terminate(); femWorkerObj = null; }
+    return new Promise((resolve, reject) => {
+      const onPage = () => setTimeout(() => {
+        try {
+          if (msg.cmd === "solve") { femFull = LLFEM.solve(LLFEM.readBdf(msg.text), msg.opts); resolve({ id, result: LLFEM.pack(femFull) }); }
+          else resolve({ id, text: LLFEM.f06(femFull, msg.opts) });
+        } catch (e) { reject(e); }
+      }, 30);
+      const w = femWorker(); if (!w) { onPage(); return; }
+      w.onmessage = e => { const d = e.data; if (d.id !== id) return; if (d.stage) onProgress && onProgress(d.stage, d.x); else if (d.error) reject(new Error(d.error)); else resolve(d); };
+      w.onerror = ev => { ev.preventDefault(); w.terminate(); femWorkerObj = false; onPage(); };
+      w.postMessage(Object.assign({ id }, msg));
+    });
+  }
+  function femProgress(msg) { const p = $("#tf-progress"); if (p) p.textContent = msg || ""; }
+  function renderFem() {
+    const out = $("#tf-out"), f = toolState.fem; if (!out) return;
+    let text;
+    try { text = femText(); } catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; return; }
+    if (f.error) { out.innerHTML = `<p class="error-text">${esc(f.error)}</p>`; return; }
+    if (!text) { out.innerHTML = `<p class="hint">No model loaded. Open a .bdf file, or pick a sample to see how it works. The tube and plate samples are built from the current laminate, temperatures and tube loads, in the units chosen at the top of the page.</p>`; return; }
+    const us = state.units === "US";
+    const dTu = +(dT() * (us ? 9 / 5 : 1)).toPrecision(9);
+    const opts = { criterion: state.criterion, f12: state.f12, dT: f.dTmode === "load" ? dTu : 0, residualDT: f.dTmode === "residual" ? dTu : 0 };
+    const key = [text.length, hashText(text), opts.criterion, opts.f12, opts.dT, opts.residualDT].join("|");
+    if (key === f.key && f.result) { drawFemOut(); return; }
+    if (key === f.pending) return;
+    f.pending = key; f.running = true; f.runError = "";
+    if (!f.result) out.innerHTML = `<p class="hint">Solving…</p>`;
+    femProgress("Reading the model…");
+    const t0 = performance.now();
+    femCall({ cmd: "solve", text, opts }, (stage, x) => femProgress(`${stage}${x > 0 && x < 1 ? ` ${Math.round(100 * x)}%` : ""}…`)).then(d => {
+      if (f.pending !== key) return;
+      Object.assign(f, { result: d.result, key, pending: "", running: false, seconds: (performance.now() - t0) / 1000, solvedText: text });
+      if (!d.result.subcases.some(s => s.sid === f.sid)) f.sid = d.result.subcases.length ? d.result.subcases[0].sid : null;
+      femProgress(""); drawFemOut();
+    }, e => {
+      if (f.pending !== key) return;
+      Object.assign(f, { result: null, key, pending: "", running: false, runError: e.message });
+      femProgress(""); drawFemOut();
+    });
+  }
+  function hashText(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  async function femF06() {
+    const f = toolState.fem; if (!f.result) { toast("Load a model or pick a sample first"); return; }
+    if (f.running) { toast("Wait for the analysis to finish"); return; }
+    femProgress("Writing the .f06…");
+    try {
+      const d = await femCall({ cmd: "f06", opts: { version: VERSION.replace("Crago's CLA ", "CRAGO'S CLA "), units: f.sample ? (state.units === "US" ? "in, lbf, psi, °F" : "mm, N, MPa, °C") : "" } });
+      download(femFileName(".f06"), d.text, "text/plain");
+    } catch (e) { toast(e.message); }
+    femProgress("");
+  }
+  // ---- results: summary, 3D view, element and ply tables
+  function femSub() { const f = toolState.fem, r = f.result; return r ? r.subcases.find(s => s.sid === f.sid) || r.subcases[0] : null; }
+  const femMargin = R => (isFinite(R) ? (R - 1 >= 0 ? "+" : "−") + Math.abs(R - 1).toFixed(3) : "∞");
+  const femPlyName = pl => `${pl.ply} (${fmtA(pl.angle)})`;
+  function drawFemOut() {
+    const out = $("#tf-out"), f = toolState.fem; if (!out) return;
+    if (f.runError) { out.innerHTML = `<p class="error-text">${esc(f.runError)}</p>`; return; }
+    const r = f.result; if (!r) return;
+    const sc = femSub(); if (!sc) { out.innerHTML = `<p class="error-text">The file has no subcases to solve.</p>`; return; }
+    const els = r.elements, res = sc.results, idx = new Map(els.map((e, i) => [e.eid, i]));
+    if (f.sel !== null && !idx.has(f.sel)) f.sel = null;
+    const ci = sc.critical !== null ? idx.get(sc.critical) : -1, cr = ci >= 0 ? res[ci] : null, ce = ci >= 0 ? els[ci] : null;
+    const secOf = pid => r.sections.find(s => s.pid === pid);
+    const ign = Object.entries(r.ignored);
+    const eq = sc.applied.map((v, i) => v + sc.reactionSum[i]), aMax = Math.max(...sc.applied.map(Math.abs), ...sc.reactionSum.map(Math.abs), 1e-30);
+    const eqOK = Math.max(...eq.map(Math.abs)) <= 1e-6 * aMax;
+    const nd = r.gids.length, dmax = (() => { let m = 0, g = 0; for (let i = 0; i < nd; i++) { const d = Math.hypot(sc.disp[6 * i], sc.disp[6 * i + 1], sc.disp[6 * i + 2]); if (d > m) { m = d; g = i; } } return [m, g]; })();
+    const crit = cr ? `<p class="fe-crit"><b>Lowest R = ${fmtR(cr.R)}</b> (margin ${femMargin(cr.R)}) in ${ce.kind === "QUAD4" ? "CQUAD4" : "CTRIA3"} ${ce.eid}, ply ${femPlyName(cr.plies[cr.ply - 1] || { ply: cr.ply, angle: 0 })} at its ${esc(cr.location)} face: ${esc(cr.mode === "Yield" ? "von Mises yield" : LL.modeLabel(cr.mode, false))}.
+        ${cr.R < 1 ? `<span class="warn-text">First-ply failure is predicted below the applied loads.</span>` : ""}</p>` : `<p class="fe-crit">No ply fails under any multiple of this subcase's mechanical loads${res.some(e => e.note) ? " (some properties have no strengths)" : ""}.</p>`;
+    const subSel = r.subcases.length > 1 ? `<div class="field"><label for="tf-sid">Subcase</label><select id="tf-sid">${r.subcases.map(s => `<option value="${s.sid}"${s.sid === sc.sid ? " selected" : ""}>${s.sid}${s.label ? ": " + esc(s.label) : ""}</option>`).join("")}</select></div>` : "";
+    const ranked = res.map((e, i) => [e, i]).filter(([e]) => isFinite(e.R)).sort((a, b) => a[0].R - b[0].R).slice(0, 12);
+    if (f.sel === null && ce) f.sel = ce.eid;
+    const si = f.sel !== null ? idx.get(f.sel) : -1, se = si >= 0 ? els[si] : null, sr = si >= 0 ? res[si] : null;
+    const F8 = ["Nx", "Ny", "Nxy", "Mx", "My", "Mxy", "Qx", "Qy"];
+    const plyTable = se ? `<h4>${se.kind === "QUAD4" ? "CQUAD4" : "CTRIA3"} ${se.eid}: ${secOf(se.pid).kind} ${se.pid}${sr.dT ? `, ΔT ${fmt(sr.dT, 4)}` : ""}, material axis at ${fmt(se.phi, 4)}° to the element x axis</h4>
+        <div class="tbl-wrap"><table><thead><tr>${F8.map(k => `<th>${k}</th>`).join("")}</tr></thead><tbody><tr>${sr.forces.map(v => `<td>${fmt(v, 4)}</td>`).join("")}</tr></tbody></table></div>
+        <div class="tbl-wrap fe-plies"><table><thead><tr><th>Ply</th><th>Angle</th><th>σ₁</th><th>σ₂</th><th>τ₁₂</th><th>R</th><th class="l">Face</th><th class="l">Mode</th></tr></thead><tbody>
+        ${sr.plies.map(p => `<tr class="${p.ply === sr.ply && isFinite(sr.R) ? "crit" : ""}"><td>${secOf(se.pid).kind === "PSHELL" ? esc(p.loc) : p.ply}</td><td>${secOf(se.pid).kind === "PSHELL" ? "–" : fmtA(p.angle)}</td>${p.s.map(v => `<td>${fmt(v, 4)}</td>`).join("")}
+          <td>${isFinite(p.R) ? `<b>${fmtR(p.R)}</b>` : "∞"}</td><td class="l">${esc(p.loc || "")}</td><td class="l">${esc(p.mode === "Yield" ? "Yield" : p.mode ? LL.modeLabel(p.mode, false) : "")}</td></tr>`).join("")}
+        </tbody></table></div><p class="hint">Stresses at the ply's mid-thickness in fiber axes (1 along the fiber), total of mechanical and thermal. R is checked at the ply's top and bottom faces; face is in the element's normal direction (ply 1 is on the bottom).</p>` : "";
+    out.innerHTML = `<p class="fe-sum">${esc(r.summary)}${r.title ? ` · ${esc(r.title)}` : ""}. ${r.dofs.toLocaleString()} degrees of freedom, solved in ${f.seconds < 10 ? f.seconds.toFixed(1) : Math.round(f.seconds)} s with ${esc(LL.CRITERION_NAMES[r.criterion])}.</p>
+      ${ign.length ? `<p class="hint">Skipped cards: ${ign.map(([k, v]) => `${esc(k)} (${v})`).join(", ")}.</p>` : ""}
+      ${r.warnings.concat(sc.notes).map(w => `<p class="warn-text">${esc(w)}</p>`).join("")}
+      ${crit}
+      <div class="fields three fe-bar">${subSel}
+        <div class="field"><span class="flabel">Color by</span><div class="seg small" role="group" aria-label="Color the elements by"><button data-fe="color:R" aria-pressed="${f.color === "R"}">Strength ratio R</button><button data-fe="color:disp" aria-pressed="${f.color === "disp"}">Displacement</button></div></div>
+        <div class="field"><span class="flabel">Shape</span><div class="seg small" role="group" aria-label="Deformed shape"><button data-fe="deform:off" aria-pressed="${!f.deform}">Undeformed</button><button data-fe="deform:on" aria-pressed="${f.deform}">Deformed</button></div></div>
+      </div>
+      <div class="fe-views">
+        <figure class="cad-fig fe-fig"><canvas id="tf-canvas" aria-label="3D view of the shell model, colored by ${f.color === "R" ? "strength ratio" : "displacement"}. Drag to turn it, scroll to zoom, click an element to see its plies." role="img"></canvas>
+          <figcaption id="tf-legend"></figcaption></figure>
+        <div class="fe-side">
+          <table class="kv"><tbody>
+            <tr><td class="l">Largest displacement</td><td>${fmt(dmax[0], 4)} at grid ${r.gids[dmax[1]]}</td></tr>
+            <tr><td class="l">Applied load, resultant at the origin</td><td>F (${sc.applied.slice(0, 3).map(v => fmt(v, 4)).join(", ")})<br>M (${sc.applied.slice(3).map(v => fmt(v, 4)).join(", ")})</td></tr>
+            <tr><td class="l">Reactions</td><td>F (${sc.reactionSum.slice(0, 3).map(v => fmt(v, 4)).join(", ")})<br>M (${sc.reactionSum.slice(3).map(v => fmt(v, 4)).join(", ")})</td></tr>
+            <tr><td class="l">Equilibrium</td><td>${eqOK ? "Loads and reactions balance" : `<span class="warn-text">Out of balance by ${eq.map(v => fmt(v, 3)).join(", ")}</span>`}</td></tr>
+            <tr><td class="l">Temperatures</td><td>${sc.thermal && f.dTmode === "residual" && state.Tservice !== state.Tcure ? "File loads and the cure residual" : sc.thermal ? "Temperature loads" : f.dTmode === "residual" && state.Tservice !== state.Tcure ? "Cure residual" : "None"}${sc.thermal || (f.dTmode === "residual" && state.Tservice !== state.Tcure) ? ", held fixed in R" : ""}</td></tr>
+          </tbody></table>
+          <h4>Lowest strength ratios</h4>
+          <div class="tbl-wrap"><table class="fe-rank"><thead><tr><th class="l">Element</th><th>R</th><th>Margin</th><th>Ply</th><th class="l">Face</th><th class="l">Mode</th></tr></thead><tbody>
+          ${ranked.map(([e, i]) => `<tr data-eid="${els[i].eid}" tabindex="0" class="${els[i].eid === f.sel ? "sel" : ""}" aria-selected="${els[i].eid === f.sel}" title="Show this element's plies"><td class="l">${els[i].eid}</td><td><b>${fmtR(e.R)}</b></td><td>${femMargin(e.R)}</td><td>${e.plies[e.ply - 1] && secOf(els[i].pid).kind === "PCOMP" ? femPlyName(e.plies[e.ply - 1]) : esc(e.location)}</td><td class="l">${esc(e.location)}</td><td class="l">${esc(e.mode === "Yield" ? "Yield" : LL.modeLabel(e.mode, false))}</td></tr>`).join("") || `<tr><td class="l" colspan="6">No strengths in the model</td></tr>`}
+          </tbody></table></div>
+        </div>
+      </div>
+      ${plyTable}`;
+    drawFem();
+  }
+  // ---- 3D view on a canvas: orthographic, painter's order, drag to turn, wheel to zoom, click to pick
+  const hexRGB = h => { h = h.trim(); if (h[0] === "#" && h.length === 4) h = "#" + [...h.slice(1)].map(c => c + c).join(""); const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const mixRGB = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  function femProject(f, r) {
+    const v = f.view || (f.view = { yaw: -0.65, pitch: 0.42, zoom: 1, pan: [0, 0] });
+    const cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
+    // centre and size from the undeformed grids that carry elements
+    if (!r._box) { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < r.gids.length; i++) if (r.used[i]) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], r.xyz[3 * i + k]); hi[k] = Math.max(hi[k], r.xyz[3 * i + k]); }
+      r._box = { c: lo.map((l, k) => (l + hi[k]) / 2), size: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 }; }
+    return (x, y, z) => { const X = x - r._box.c[0], Y = y - r._box.c[1], Z = z - r._box.c[2];
+      const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, Z * cp + y1 * sp, y1 * cp - Z * sp]; };   // screen right, screen up, depth (away)
+  }
+  function drawFem() {
+    const f = toolState.fem, r = f.result, sc = femSub(), cv = $("#tf-canvas"); if (!cv || !r || !sc) return;
+    const css = getComputedStyle(document.documentElement), col = k => hexRGB(css.getPropertyValue(k) || "#888");
+    const sheet = col("--sheet"), accent = col("--accent"), critical = col("--critical"), ink = col("--ink"), ink3 = col("--ink-3");
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = Math.round(Math.min(460, Math.max(300, W * 0.62)));
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + "px";
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const P = femProject(f, r), n = r.gids.length, d = sc.disp;
+    let dmax = 0; for (let i = 0; i < n; i++) if (r.used[i]) dmax = Math.max(dmax, Math.hypot(d[6 * i], d[6 * i + 1], d[6 * i + 2]));
+    const amp = f.deform && dmax > 0 ? 0.08 * r._box.size / dmax : 0;
+    const pts = new Float64Array(3 * n);
+    for (let i = 0; i < n; i++) { const q = P(r.xyz[3 * i] + amp * d[6 * i], r.xyz[3 * i + 1] + amp * d[6 * i + 1], r.xyz[3 * i + 2] + amp * d[6 * i + 2]); pts[3 * i] = q[0]; pts[3 * i + 1] = q[1]; pts[3 * i + 2] = q[2]; }
+    // fit the undeformed model, then apply zoom and pan
+    const v = f.view;
+    if (!v.fit) {     // fit the undeformed model as first seen; turning it keeps the scale so it does not pump
+      let mx = 1e-30, my = 1e-30;
+      for (let i = 0; i < n; i++) if (r.used[i]) { const q = P(r.xyz[3 * i], r.xyz[3 * i + 1], r.xyz[3 * i + 2]); mx = Math.max(mx, Math.abs(q[0])); my = Math.max(my, Math.abs(q[1])); }
+      v.fit = Math.min(W * 0.44 / mx, (H - 40) * 0.42 / my);
+    }
+    const fitS = v.fit * v.zoom, ox = W / 2 + v.pan[0], oy = (H - 20) / 2 + v.pan[1];
+    const sx = i => ox + pts[3 * i] * fitS, sy = i => oy - pts[3 * i + 1] * fitS;
+    // values and color ramp: darker = lower R (closer to failure) or larger displacement; R < 1 in the critical color
+    const els = r.elements, res = sc.results, val = new Float64Array(els.length);
+    let lo = Infinity, hi = -Infinity;
+    els.forEach((e, k) => {
+      let x;
+      if (f.color === "R") x = res[k].R; else { x = 0; for (const i of e.nodes) x += Math.hypot(d[6 * i], d[6 * i + 1], d[6 * i + 2]); x /= e.nodes.length; }
+      val[k] = x; if (isFinite(x)) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    });
+    const tOf = x => (!isFinite(x) ? 0 : hi - lo < 1e-12 * Math.max(1, Math.abs(hi)) ? 1 : f.color === "R" ? (hi - x) / (hi - lo) : (x - lo) / (hi - lo));
+    const order = els.map((e, k) => { let z = 0; for (const i of e.nodes) z += pts[3 * i + 2]; return [z / e.nodes.length, k]; }).sort((a, b) => b[0] - a[0]);
+    const edges = els.length <= 4000;
+    g.lineJoin = "round";
+    for (const [, k] of order) {
+      const e = els[k], nn = e.nodes;
+      // light: facing the viewer reads lighter, so the shape stays legible whatever the color
+      const a0 = nn[0], a1 = nn[1], a2 = nn[2], a3 = nn[nn.length - 1];
+      const ux = pts[3 * a2] - pts[3 * a0], uy = pts[3 * a2 + 1] - pts[3 * a0 + 1], uz = pts[3 * a2 + 2] - pts[3 * a0 + 2];
+      const wx = pts[3 * a3] - pts[3 * a1], wy = pts[3 * a3 + 1] - pts[3 * a1 + 1], wz = pts[3 * a3 + 2] - pts[3 * a1 + 2];
+      const nz = ux * wy - uy * wx, nl = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, nz) || 1, lit = 0.78 + 0.22 * Math.abs(nz) / nl;
+      const failed = f.color === "R" && val[k] < 1;
+      let c = failed ? critical : mixRGB(sheet, accent, 0.12 + 0.88 * tOf(val[k]));
+      c = mixRGB([0, 0, 0], c, lit);
+      g.beginPath(); g.moveTo(sx(nn[0]), sy(nn[0])); for (let j = 1; j < nn.length; j++) g.lineTo(sx(nn[j]), sy(nn[j])); g.closePath();
+      g.fillStyle = `rgb(${c})`; g.fill();
+      if (edges) { g.strokeStyle = `rgba(${ink},0.16)`; g.lineWidth = 0.6; g.stroke(); }
+    }
+    // rigid elements as spokes, supports as small squares
+    g.strokeStyle = `rgba(${ink3},0.7)`; g.lineWidth = 0.8; g.setLineDash([3, 3]);
+    for (const rb of r.rigid) { const step = Math.max(1, Math.floor(rb.nodes.length / 24)); for (let j = 0; j < rb.nodes.length; j += step) { g.beginPath(); g.moveTo(sx(rb.ref), sy(rb.ref)); g.lineTo(sx(rb.nodes[j]), sy(rb.nodes[j])); g.stroke(); } }
+    g.setLineDash([]);
+    g.fillStyle = `rgb(${ink3})`;
+    const fx = sc.fixed, fstep = Math.max(1, Math.floor(fx.length / 400));
+    for (let j = 0; j < fx.length; j += fstep) { const i = fx[j]; if (r.used[i]) g.fillRect(sx(i) - 2, sy(i) - 2, 4, 4); }
+    // selected and critical elements
+    const outline = (k, colr, w) => { const nn = els[k].nodes; g.beginPath(); g.moveTo(sx(nn[0]), sy(nn[0])); for (let j = 1; j < nn.length; j++) g.lineTo(sx(nn[j]), sy(nn[j])); g.closePath(); g.strokeStyle = colr; g.lineWidth = w; g.stroke(); };
+    const idx = new Map(els.map((e, k) => [e.eid, k]));
+    if (f.sel !== null && idx.has(f.sel)) outline(idx.get(f.sel), `rgb(${ink})`, 2.2);
+    if (sc.critical !== null) {
+      const k = idx.get(sc.critical), nn = els[k].nodes; let cx = 0, cyy = 0; for (const i of nn) { cx += sx(i); cyy += sy(i); } cx /= nn.length; cyy /= nn.length;
+      g.beginPath(); g.arc(cx, cyy, 9, 0, 2 * Math.PI); g.strokeStyle = `rgb(${res[k].R < 1 ? critical : ink})`; g.lineWidth = 1.6; g.stroke();
+      g.font = `600 12px ${css.getPropertyValue("--sans")}`; g.fillStyle = `rgb(${ink})`; g.textAlign = cx > W - 120 ? "right" : "left";
+      g.fillText(`R = ${fmtR(res[k].R)}, element ${sc.critical}`, cx + (cx > W - 120 ? -14 : 14), cyy - 10);
+    }
+    // axis triad
+    const T = femProject(f, r), tx = 34, ty = H - 30;
+    g.font = `11px ${css.getPropertyValue("--sans")}`; g.lineWidth = 1.2; g.textAlign = "center";
+    const b0 = T(r._box.c[0], r._box.c[1], r._box.c[2]);
+    [["x", [1, 0, 0]], ["y", [0, 1, 0]], ["z", [0, 0, 1]]].forEach(([lab, a]) => {
+      const q = T(r._box.c[0] + a[0], r._box.c[1] + a[1], r._box.c[2] + a[2]), ex = q[0] - b0[0], ey = q[1] - b0[1];
+      g.strokeStyle = g.fillStyle = `rgb(${ink3})`;
+      g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx + 18 * ex, ty - 18 * ey); g.stroke(); g.fillText(lab, tx + 25 * ex, ty - 25 * ey + 4);
+    });
+    // legend
+    const lg = $("#tf-legend");
+    if (lg) {
+      const ramp = [0, 0.25, 0.5, 0.75, 1].map(t => `rgb(${mixRGB(sheet, accent, 0.12 + 0.88 * t)}) ${t * 100}%`).join(", ");
+      const what = f.color === "R" ? "Strength ratio R" : "Displacement magnitude";
+      const ends = isFinite(lo) ? (f.color === "R" ? [fmtR(hi), fmtR(lo)] : [fmt(lo, 3), fmt(hi, 3)]) : ["–", "–"];
+      lg.innerHTML = `<span class="fe-leg"><span>${what}</span><span class="fe-leg-end">${ends[0]}</span><span class="fe-ramp" style="background:linear-gradient(90deg, ${ramp})"></span><span class="fe-leg-end">${ends[1]}</span>
+        ${f.color === "R" && lo < 1 ? `<span class="fe-sw" style="background:rgb(${critical})"></span><span>R below 1</span>` : ""}</span>
+        <span class="fe-tip">${f.deform ? `Deformed shape, displacements × ${fmt(amp, 3)}. ` : ""}Drag to turn, scroll to zoom, shift-drag to pan, click an element for its plies. <button class="link-btn" data-fe="reset">Reset view</button></span>`;
+    }
+    f._pick = { els, pts, sx, sy, order };
+    if (!cv._wired) wireFemCanvas(cv);
+  }
+  function wireFemCanvas(cv) {
+    cv._wired = true; let drag = null;
+    cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, moved: false, pan: e.shiftKey || e.button === 1 }; });
+    cv.addEventListener("pointermove", e => {
+      if (!drag) return; const f = toolState.fem, v = f.view, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true; if (!drag.moved) return;
+      if (drag.pan) { v.pan[0] += dx; v.pan[1] += dy; } else { v.yaw -= dx * 0.008; v.pitch = Math.max(-1.55, Math.min(1.55, v.pitch + dy * 0.008)); }
+      drag.x = e.clientX; drag.y = e.clientY; requestAnimationFrame(drawFem);
+    });
+    cv.addEventListener("pointerup", e => {
+      const was = drag; drag = null; if (!was || was.moved) return;
+      const f = toolState.fem, p = f._pick; if (!p) return;
+      const rc = cv.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+      for (let o = p.order.length - 1; o >= 0; o--) {        // front-most first
+        const nn = p.els[p.order[o][1]].nodes; let inside = false;
+        for (let a = 0, b = nn.length - 1; a < nn.length; b = a++) {
+          const xa = p.sx(nn[a]), ya = p.sy(nn[a]), xb = p.sx(nn[b]), yb = p.sy(nn[b]);
+          if ((ya > y) !== (yb > y) && x < xa + (xb - xa) * (y - ya) / (yb - ya)) inside = !inside;
+        }
+        if (inside) { f.sel = p.els[p.order[o][1]].eid; drawFemOut(); return; }
+      }
+    });
+    cv.addEventListener("wheel", e => { e.preventDefault(); const v = toolState.fem.view; v.zoom = Math.max(0.2, Math.min(40, v.zoom * Math.exp(-e.deltaY * 0.0015))); requestAnimationFrame(drawFem); }, { passive: false });
+  }
   // ------------------------------------------------------------------ CAD part: STL / STEP / IGES -> sections -> wall check
   const CAD_UNITS = { mm: [1, "mm"], cm: [10, "cm"], m: [1000, "m"], in: [25.4, "in"], ft: [304.8, "ft"] };
   const cadLoadF = { P: () => U().Bu[0], T: () => U().Du[0], Fdown: () => U().Bu[0], Fside: () => U().Bu[0] };

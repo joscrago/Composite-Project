@@ -1011,7 +1011,7 @@
 
   const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
-    arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex,
+    arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex, governingMode,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,
     freeEdgeIndicator, designChecks, plyFamily, analyze, inv, mv, angJump, DEFAULT_SETTINGS, LOADC };
   if (typeof module !== "undefined" && module.exports) module.exports = LL; else root.LL = LL;

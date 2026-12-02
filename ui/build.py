@@ -1,5 +1,5 @@
 """Build the single-file Crago's CLA app: inlines CSS, fonts (base64 woff2), the brand marks and icons
-(drawn by brand.py), the shared material library (layuplab/data/materials.json), engine.js, cad.js, xlsx.js,
+(drawn by brand.py), the shared material library (layuplab/data/materials.json), engine.js, fem.js, cad.js, xlsx.js,
 f06.js and app.js.
 
     python ui/build.py            -> ui/crago-cla.html and docs/index.html (GitHub Pages)
@@ -59,10 +59,11 @@ def main() -> Path:
     xlsx = (SRC / "xlsx.js").read_text(encoding="utf-8")
     f06 = (SRC / "f06.js").read_text(encoding="utf-8")
     cad = (SRC / "cad.js").read_text(encoding="utf-8")
-    for js in (library_js, engine, cad, xlsx, f06, app):
+    fem = (SRC / "fem.js").read_text(encoding="utf-8")
+    for js in (library_js, engine, fem, cad, xlsx, f06, app):
         assert "</script" not in js.lower(), "script must not contain a closing script tag"
     html = (html.replace("/*__STYLES__*/", css).replace("/*__LIBRARY__*/", library_js)
-            .replace("/*__ENGINE__*/", engine).replace("/*__CAD__*/", cad).replace("/*__XLSX__*/", xlsx).replace("/*__F06__*/", f06).replace("/*__APP__*/", app))
+            .replace("/*__ENGINE__*/", engine).replace("/*__FEM__*/", fem).replace("/*__CAD__*/", cad).replace("/*__XLSX__*/", xlsx).replace("/*__F06__*/", f06).replace("/*__APP__*/", app))
     out = HERE / "crago-cla.html"
     out.write_text(html, encoding="utf-8")
     # identical copy served by GitHub Pages (Settings > Pages > Deploy from branch: main, /docs)

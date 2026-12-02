@@ -23,13 +23,18 @@ jobs:
           pip install -e ".[test]"
           npm install --no-save --no-package-lock occt-import-js@0.0.23   # OpenCascade, for the STEP import tests
 
-      - name: Python tests (CLT, failure, progressive, interlaminar)
+      - name: Python tests (CLT, failure, progressive, interlaminar, shell FE)
         run: pytest -q
 
       - name: Cross-validate browser engine against Python
         run: |
           python ui/tests/make_reference.py
           node ui/tests/validate_engine.js
+
+      - name: Cross-validate browser shell FE solver against Python
+        run: |
+          python ui/tests/make_fem_reference.py
+          node ui/tests/validate_fem.js
 
       - name: Built app and brand assets are up to date with ui/src and ui/brand.py
         run: |

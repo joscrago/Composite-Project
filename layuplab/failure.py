@@ -271,3 +271,43 @@ def strength_ratio(criterion: str, s0: np.ndarray, s1: np.ndarray, e0: np.ndarra
         lo, hi = new_lo, new_hi
     R[act] = np.where(has, hi, np.inf)
     return R
+
+
+def strength_ratio_bisect(criterion: str, s0: np.ndarray, s1: np.ndarray, e0: np.ndarray, e1: np.ndarray,
+                          mat: Lamina, disabled: frozenset = frozenset(), f12: float = -0.5,
+                          hashin_alpha: float = 0.0, lam_cap: float = 1e4, coarse: int = 48, iters: int = 48):
+    """Same answer as strength_ratio, about ten times faster, for many points at once (the FE ply checks).
+
+    Brackets the first crossing of FI = 1 on a coarse logarithmic grid, then bisects. Every criterion here is
+    convex along the load ray (a maximum of convex quadratic or linear terms), so FI - 1 changes sign once for
+    R >= 0 and the bracket holds the same root the fine grid of strength_ratio finds."""
+    n = s0.shape[0]
+    R = np.full(n, np.inf)
+    fi0 = failure_index(criterion, s0, e0, mat, disabled, f12, hashin_alpha)
+    R[fi0 >= 1.0] = 0.0
+    ratio = np.max(np.abs(s1) / np.array([min(mat.Xt, mat.Xc), min(mat.Yt, mat.Yc), mat.S]), axis=1)
+    act = np.nonzero((fi0 < 1.0) & (ratio > 0))[0]
+    if act.size == 0:
+        return R
+    a0, a1, b0, b1 = s0[act], s1[act], e0[act], e1[act]
+
+    def fi_at(lams):
+        S = a0[:, None, :] + lams[..., None] * a1[:, None, :]
+        E = b0[:, None, :] + lams[..., None] * b1[:, None, :]
+        return failure_index(criterion, S, E, mat, disabled, f12, hashin_alpha)
+
+    lam0 = 1.0 / ratio[act]
+    grid = lam0[:, None] * np.logspace(-5, np.log10(lam_cap), coarse)[None, :]
+    hit = fi_at(grid) >= 1.0
+    has = hit.any(axis=1)
+    first = np.argmax(hit, axis=1)
+    rows = np.arange(act.size)
+    hi = grid[rows, first]
+    lo = np.where(first > 0, grid[rows, np.maximum(first - 1, 0)], 0.0)
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        h = fi_at(mid[:, None])[:, 0] >= 1.0
+        hi = np.where(h, mid, hi)
+        lo = np.where(h, lo, mid)
+    R[act] = np.where(has, hi, np.inf)
+    return R
