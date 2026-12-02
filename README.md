@@ -145,6 +145,17 @@ Planned next:
 - regions with different laminates (modulus-weighted sections)
 - a NASTRAN round trip: write PCOMP/MAT8 cards for PATRAN, then read element forces back from the `.f06` for ply checks
 
+### MATLAB: a copy that updates itself
+
+`matlab/` has a few functions that keep a copy of this repository up to date from GitHub, using MATLAB's built-in Git (R2023b or later). Paste this into the Command Window once:
+
+```matlab
+repo = gitclone("https://github.com/joscrago/Composite-Project.git", fullfile(userpath, "Composite-Project"));
+addpath(fullfile(repo.WorkingFolder, "matlab")); cla_install
+```
+
+From then on MATLAB pulls the latest version each time it starts and prints a line when something new arrived. `cla_update` updates on demand, `cla_app` opens the app from your copy, and `cla_install(Remove=true)` undoes the setup. Local edits inside the repository are never overwritten: the update is skipped and the files are listed. See [matlab/README.md](matlab/README.md).
+
 ## Shell finite elements from PATRAN or NASTRAN
 
 Mesh a part in PATRAN, Femap, HyperMesh or Simcenter, export the NASTRAN bulk data (`.bdf`, `.dat`, `.nas`), and Crago's CLA solves it with its own laminated shell elements and checks every ply.
@@ -304,6 +315,7 @@ ui/         crago-cla.html (built app)  build.py  brand.py (marks and icons)  sr
 docs/       GitHub Pages: index.html, manifest.webmanifest, sw.js (installable, offline)  icons/  brand/ (marks, app icons, favicon, icons as SVG)
 src-tauri/  desktop app (Tauri): tauri.conf.json, capabilities/, src/main.rs, icons/
 scripts/    bump_version.py (sets the version everywhere for a release)
+matlab/     cla_install, cla_update, cla_app, cla_version (keep a copy up to date from GitHub in MATLAB)  tests/run_tests.m
 examples/   angle_survey.py  configs/*.json  reports/*.html
 PUBLISHING.md  THIRD_PARTY_NOTICES.md
 ```
@@ -311,6 +323,8 @@ PUBLISHING.md  THIRD_PARTY_NOTICES.md
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite (including a check that `docs/brand/` matches `ui/brand.py`) and both Python-vs-JavaScript cross-validations (laminate engine and shell FE), then checks that the built app (`ui/crago-cla.html`, `docs/`) matches `ui/src/`.
+
+`.github/workflows/matlab.yml` tests the MATLAB helpers with MATLAB's built-in Git (a local repository stands in for GitHub).
 
 `.github/workflows/desktop.yml` builds the desktop installers for Windows, macOS (Apple silicon and Intel) and Linux. A version tag (`v0.10.0`) attaches them to a draft release; a pull request that touches the desktop app, or *Run workflow*, keeps them as downloadable artifacts.
 

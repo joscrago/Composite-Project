@@ -366,6 +366,26 @@ The rebuilt slider has:
 
 ---
 
+## Session 11 (2026-12-02): MATLAB that pulls the latest version
+
+**Prompt (verbatim):**
+> can you link github to my matlab so i can autopull the latest updates
+
+**Delivered:** `matlab/` with `cla_install`, `cla_update`, `cla_app` and `cla_version`.
+- `cla_install` adds a labeled block to the user's `startup.m`, so MATLAB pulls from GitHub at every start using its built-in Git (R2023b+), with a command-line Git fallback for older releases.
+- Updates are refused, with a list of files, when the user has edited files inside the repository, so nothing of theirs is overwritten. Being offline is silent.
+- Setup is two pasted lines (clone and install). `cla_install(Remove=true)` undoes it.
+
+**How I verified it:** a `matlab` workflow runs `matlab/tests/run_tests.m` on MathWorks' GitHub runner. A local repository stands in for GitHub, and the test covers:
+- a fresh clone
+- an update that brings a new version
+- local edits blocking an update
+- installing twice, which leaves one block
+- the generated `startup.m` running
+- clean removal
+
+---
+
 ## Session template
 
 **Goal:**
