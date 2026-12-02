@@ -1,0 +1,31 @@
+name: matlab
+
+# Tests the MATLAB helpers in matlab/ (update from GitHub, startup install) with MATLAB's built-in Git.
+# MathWorks' setup-matlab action is free for public repositories.
+
+on:
+  push:
+    paths: ["matlab/**", ".github/workflows/matlab.yml"]
+  pull_request:
+    paths: ["matlab/**", ".github/workflows/matlab.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Git identity for the test commits
+        run: |
+          git config --global user.name "Crago's CLA CI"
+          git config --global user.email "ci@users.noreply.github.com"
+          git config --global init.defaultBranch main
+
+      - uses: matlab-actions/setup-matlab@v2
+        with:
+          release: latest
+
+      - uses: matlab-actions/run-command@v2
+        with:
+          command: addpath("matlab/tests"); run_tests

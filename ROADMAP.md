@@ -69,8 +69,20 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] CAD groundwork (v0.6): STL import, beam-axis detection, slicing into sections, wall mid-line and thickness, thin-walled section properties, general single-cell closed-section running loads and wall checks (CLI `section`)
 - [x] CAD import in the app (v0.7): STL, STEP and IGES (OpenCascade WebAssembly, occt-import-js), sections shaded by R, a 3-D section view, a section .f06; STEP/IGES in the Python CLI through Node.js
 - [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
-- [ ] NASTRAN round trip: write PCOMP/MAT8 (.bdf) for PATRAN, read element forces back from .f06 for ply checks
+- [x] Shell FE from PATRAN/NASTRAN decks (v0.10): .bdf reader, MITC4/MITC3 laminated shells, RBE2/RBE3, angled and distributed loads, subcases, every-ply checks, 3-D view in the app, .f06 out; Python and browser solvers cross-validated
+- [ ] Read element forces back from a NASTRAN .f06 for ply checks (for models solved in NASTRAN itself)
+- [ ] **Layer bonding graph (next):** visualize the ply drop-off (layer shortening) sequence and how laminates bond into built-up sections: I and L beams, spar caps, webs and flanges (plies running through, web plies turning into flanges, back-to-back halves, cap plies, the radius filler)
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)
+
+## Distribution ✅ (v0.10)
+- [x] Installable web app on GitHub Pages: manifest, service worker, offline use, app icons (turn on Pages: Settings › Pages › main /docs)
+- [x] Desktop app (Tauri 2) for Windows, macOS and Linux from the same page: native save dialog, web links in the browser, OpenCascade bundled for offline STEP import
+- [x] Release workflow: a version tag builds every installer into a draft GitHub release; PRs and manual runs build test installers
+- [x] About box with the version, the engineering disclaimer, privacy note and licenses; THIRD_PARTY_NOTICES.md; IBM Plex subset renamed CLA Sans as the OFL requires
+- [x] PUBLISHING.md: a plain-language guide to releases, code signing, updates, versioning and licenses; scripts/bump_version.py
+- [ ] Code signing (Apple Developer ID and notarization; Azure Artifact Signing for Windows) when other people rely on the app
+- [ ] Auto-update through the Tauri updater
+- [ ] Open .bdf and saved-analysis files by double-clicking them (file associations)
 
 ## Phase 4 (weeks 7–8): Verification and presentation
 - [ ] Benchmark against an independent tool (e.g., eLamX², ANSYS ACP or a hand-checked spreadsheet) for 3 layups; document the differences

@@ -20,11 +20,12 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),
 * a **NASTRAN/PATRAN-style `.f06`** for a laminate or for every station of the tube: bulk data echo (MAT8, PCOMP), the equivalent PSHELL/MAT2, element forces, layered-composite stresses and strains, failure indices and strength ratios
 * a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
 * a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
+* **laminated shell finite elements from PATRAN or NASTRAN**: read a `.bdf` deck (CQUAD4/CTRIA3, PCOMP/PSHELL, MAT8/MAT1, point loads, pressure including angled pressure, gravity, SPCs, RBE2/RBE3, temperatures, subcases), solve it, and check every ply of every element, with a 3-D view in the app and a `.f06` out
 * a **browser app** (`ui/crago-cla.html`): one self-contained file that runs offline. It has a drawing-sheet interface with a laminate section view (or an exploded isometric stack), a load-path scale that replays the failure cascade, a title block, seven result sheets and a Tools sheet, and settings for theme, density, number format, plot style, layout and material colors
 
-### Browser app
+### Browser app, web app and desktop app
 
-Open `ui/crago-cla.html` in any browser; nothing to install. The same file is built to `docs/index.html` so it can be served by GitHub Pages: go to **Settings → Pages → Deploy from a branch → `main` / `docs`**. Free accounts need a public repository for Pages. You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
+Open `ui/crago-cla.html` in any browser; nothing to install. The same page is built to `docs/` for GitHub Pages (**Settings → Pages → Deploy from a branch → `main` / `docs`**), where it is an installable web app that also works offline: https://joscrago.github.io/Composite-Project/. A desktop app for Windows, macOS and Linux (built with Tauri from the same page) is attached to each [release](https://github.com/joscrago/Composite-Project/releases). `PUBLISHING.md` explains all three and how to make a release. Click the face mark at the top left for the About box (version, licenses, the engineering disclaimer). You can type a layup or build it with the ply buttons, choose materials, and set loads and temperatures. Results update as you type. It opens on the AS4/3501-6 tape at its 0.0052 in reference ply thickness, in US units.
 
 **Interface.** The app is laid out like an engineering drawing:
 - **Panels.** Neutral grey input panels sit around white drawing sheets. Each input panel can be collapsed, and the panel column can be dragged wider, moved to the right or hidden.
@@ -40,7 +41,7 @@ Open `ui/crago-cla.html` in any browser; nothing to install. The same file is bu
 - **Charts:** colored or black dashed lines, line weight, and grid on or off.
 - **Layout:** which ply drawing shows by default, whether the properties strip and title block are shown, and the input panel's side and width.
 
-The color palettes pass colorblind-separation checks in both themes. Interface type is IBM Plex Sans and Plex Sans Condensed; the wordmark is Red Hat Display and Red Hat Text, and the startup screen is set in Bodoni Moda. All are under the SIL Open Font License (`ui/fonts/OFL-*.txt`) and embedded, so the file still works offline.
+The color palettes pass colorblind-separation checks in both themes. Interface type is CLA Sans (a subset of IBM Plex Sans and Plex Sans Condensed, renamed as the font license requires); the wordmark is Red Hat Display and Red Hat Text, and the startup screen is set in Bodoni Moda. All are under the SIL Open Font License (`ui/fonts/OFL-*.txt`) and embedded, so the file still works offline.
 
 **Materials panel.** Each material row (A–D) has a library picker, a ply-thickness box and an **Edit properties** dialog for every lamina property: stiffness, strengths, optional strain allowables, CTE, CME, ply thickness and density, in SI or US units. Plies without a tag use material A. To mix materials, add a row and tag its plies (`45@B`, `±45@B`, `(0/90)_2@C`), or select the row and use the ply buttons. Changes to a library material are stored as edits on top of it. **Save to My materials** keeps a material in this browser, **Export** writes it as a JSON file, and **Import material file** loads JSON files from someone else or from the Python CLI. Copied links include any custom materials, so they open the same analysis on another computer. Woven-fabric plies are drawn with a weave and report failure as warp or fill instead of fiber or matrix.
 
@@ -144,6 +145,40 @@ Planned next:
 - regions with different laminates (modulus-weighted sections)
 - a NASTRAN round trip: write PCOMP/MAT8 cards for PATRAN, then read element forces back from the `.f06` for ply checks
 
+### MATLAB: a copy that updates itself
+
+`matlab/` has a few functions that keep a copy of this repository up to date from GitHub, using MATLAB's built-in Git (R2023b or later). Paste this into the Command Window once:
+
+```matlab
+repo = gitclone("https://github.com/joscrago/Composite-Project.git", fullfile(userpath, "Composite-Project"));
+addpath(fullfile(repo.WorkingFolder, "matlab")); cla_install
+```
+
+From then on MATLAB pulls the latest version each time it starts and prints a line when something new arrived. `cla_update` updates on demand, `cla_app` opens the app from your copy, and `cla_install(Remove=true)` undoes the setup. Local edits inside the repository are never overwritten: the update is skipped and the files are listed. See [matlab/README.md](matlab/README.md).
+
+## Shell finite elements from PATRAN or NASTRAN
+
+Mesh a part in PATRAN, Femap, HyperMesh or Simcenter, export the NASTRAN bulk data (`.bdf`, `.dat`, `.nas`), and Crago's CLA solves it with its own laminated shell elements and checks every ply.
+
+**In the app** (Tools tab, *Shell model from PATRAN or NASTRAN*): open a file, or pick a sample built from the current laminate (the design-project tube with an RBE2 spider at the tip and a second, angled tip-load subcase; a pressurized plate) or the Scordelis–Lo roof benchmark. The solve runs in a background worker. You get:
+- the critical element, ply, face and failure mode, and the equilibrium check (applied load against reactions)
+- a 3-D view colored by strength ratio or displacement, with the deformed shape; drag to turn, click an element for its plies
+- the lowest-R elements and the selected element's forces and ply stresses
+- a Nastran-style `.f06` (displacements, SPC forces, element forces, layered-composite stresses with R and mode, first-ply summary) and the `.bdf`
+
+The sidebar ΔT is applied as the **cure residual** (each ply carries its free laminate's residual stress, as in the rest of the app) or as a temperature load that the supports restrain, like a NASTRAN TEMPD. The file's own TEMP and TEMPD loads always apply. R is the factor on the mechanical loads with the thermal state held fixed.
+
+**From Python:**
+
+```bash
+crago-cla fem model.bdf -c hashin --dT -280 --f06 model.f06     # --dT: cure residual; --dT-load: temperature load
+crago-cla fem tube.bdf --write-tube --n-circ 36 --n-len 24        # write the design-project tube as a shell model
+```
+
+**What it reads:** GRID (with CP/CD coordinate systems CORD2R/C/S), CQUAD4/CQUADR, CTRIA3/CTRIAR (THETA or MCID material angle, ZOFFS), PCOMP (Z0, LAM=SYM) and PSHELL, MAT8 and MAT1, FORCE/MOMENT and FORCE1/2, MOMENT1/2, PLOAD4 (corner pressures and a direction vector for angled loads), PLOAD, PLOAD2, GRAV (with CONM2 masses), LOAD combinations, SPC/SPC1/SPCADD, enforced motion (SPC values and SPCD), RBE2, RBE3, TEMP/TEMPD, and case control SUBCASE, LOAD, SPC, TEMPERATURE, TITLE and LABEL. Small, large and free field formats, continuations and THRU all work. Other cards are listed and skipped.
+
+**Elements** (`layuplab/fem.py`, mirrored by `ui/src/fem.js`): flat shells with six DOF per node. CQUAD4 is MITC4 (assumed transverse shear, so thin plates do not lock) with a QM6 incompatible-mode membrane; CTRIA3 is a constant-strain membrane with MITC3 shear and shear stabilization. Both use the full laminate ABD about the reference plane (offsets included), transverse shear from the plies' G13 and G23, and a Hughes–Brezzi drilling stiffness. Rigid elements are eliminated as constraint equations, so reactions pass through them. Python uses a sparse direct solver; the browser uses a skyline LDLᵀ factorization in reverse Cuthill–McKee order, factored once per support set.
+
 ## What it solves: the analysis chain
 
 | # | Tool | What is computed | Module |
@@ -230,7 +265,7 @@ These are typical published values for teaching and preliminary design. They are
 
 ## Validation
 
-`pytest` runs 157 checks, including:
+`pytest` runs 188 checks, including:
 
 * Q and Q̄(60°) for T300/5208 match Kaw's textbook Examples 2.6/2.7.
 * Off-axis modulus E<sub>x</sub>(θ) matches the closed-form transformation for θ = 0, 22.5, 30, 45, 60, 90 and −30°.
@@ -246,6 +281,8 @@ These are typical published values for teaching and preliminary design. They are
 * CAD import: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected. A true-cylinder STEP tube written in inches (`ui/tests/make_step.py`) comes back in millimetres with the right wall, I within 0.2% and R within 0.5% of the tube formulas.
 * Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
 * The browser engine matches Python to within 1e-7 or better in all 19,013 cross-validation checks (tube stations, the tube's thinnest-wall search, and the CAD pipeline from STL bytes to mid-lines, section properties, running loads and R at every point of four test parts included). With occt-import-js installed, 19 more checks read the STEP test parts. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
+* Shell FE: a membrane patch test on distorted quads gives exact constant strain; a cantilever and simply supported isotropic and cross-ply plates match beam and Navier solutions; thin plates do not lock; the Scordelis–Lo roof comes within 1.5% (quads) and 1.2% (triangles) of 0.3024 at 16 × 16; the design tube's running loads, tip deflection and twist match thin-wall beam theory within 1%, and an element's R equals the CLT R of its own resultants; RBE2 against RBE3, angled loads, CD systems, MCID against THETA, enforced motion, gravity with load combinations, free and restrained thermal states, the cure residual, PSHELL von Mises, and the card formats.
+* The browser FE matches Python on 20 decks covering every card and option (12,979 checks: displacements to 1e-7, forces to 1e-6, R to 2e-6, the same critical ply, face and mode).
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.
@@ -268,20 +305,31 @@ All of it is drawn by `ui/brand.py`, so the app, the docs and any future edit sh
 
 ```
 layuplab/   layup.py  materials.py  micromechanics.py  clt.py  failure.py  analysis.py  design.py  tube.py  cad.py  report.py  cli.py
+            bdf.py (NASTRAN reader)  fem.py (shell elements, solver, ply checks)  fem_models.py (sample decks)  fem_f06.py
             data/materials.json (material library, shared with the app)
-tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py  test_brand.py
-ui/         crago-cla.html (built app)  build.py  brand.py (marks and icons)  src/{engine.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
-            fonts/ (IBM Plex, Red Hat Display/Text, Bodoni Moda; OFL)  tests/{make_reference.py, validate_engine.js, make_step.py, fixtures/*.step}
-docs/       index.html (GitHub Pages copy of the app)  brand/ (marks, app icons, favicon, icons as SVG)
+tests/      test_layup.py  test_clt.py  test_failure.py  test_progressive.py  test_materials.py  test_homework.py  test_tube.py  test_cad.py
+            test_brand.py  test_fem.py  test_versions.py
+ui/         crago-cla.html (built app)  build.py  brand.py (marks and icons)  src/{engine.js, fem.js, cad.js, xlsx.js, f06.js, app.js, styles.css, index.html}
+            fonts/ (CLA Sans = IBM Plex subset, Red Hat Display/Text, Bodoni Moda; OFL)
+            tests/{make_reference.py, validate_engine.js, make_fem_reference.py, validate_fem.js, make_step.py, fixtures/*.step}
+docs/       GitHub Pages: index.html, manifest.webmanifest, sw.js (installable, offline)  icons/  brand/ (marks, app icons, favicon, icons as SVG)
+src-tauri/  desktop app (Tauri): tauri.conf.json, capabilities/, src/main.rs, icons/
+scripts/    bump_version.py (sets the version everywhere for a release)
+matlab/     cla_install, cla_update, cla_app, cla_version (keep a copy up to date from GitHub in MATLAB)  tests/run_tests.m
 examples/   angle_survey.py  configs/*.json  reports/*.html
+PUBLISHING.md  THIRD_PARTY_NOTICES.md
 ```
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite (including a check that `docs/brand/` matches `ui/brand.py`) and the Python-vs-JavaScript cross-validation, then checks that the built app (`ui/crago-cla.html`, `docs/index.html`) matches `ui/src/`.
+`.github/workflows/tests.yml` runs on every push and pull request. It installs occt-import-js for the STEP tests, runs the Python test suite (including a check that `docs/brand/` matches `ui/brand.py`) and both Python-vs-JavaScript cross-validations (laminate engine and shell FE), then checks that the built app (`ui/crago-cla.html`, `docs/`) matches `ui/src/`.
+
+`.github/workflows/matlab.yml` tests the MATLAB helpers with MATLAB's built-in Git (a local repository stands in for GitHub).
+
+`.github/workflows/desktop.yml` builds the desktop installers for Windows, macOS (Apple silicon and Intel) and Linux. A version tag (`v0.10.0`) attaches them to a draft release; a pull request that touches the desktop app, or *Run workflow*, keeps them as downloadable artifacts.
 
 ## How this was built
 
 Crago's CLA is developed by Josh Crago through structured AI pair-programming with Claude: specification → implementation → verification against closed-form and textbook results. `PROMPTS.md` logs the prompts, decisions and checks.
 
-MIT License.
+MIT License. Fonts and OpenCascade are under their own licenses: see `THIRD_PARTY_NOTICES.md`.

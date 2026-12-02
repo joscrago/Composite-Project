@@ -1,0 +1,20 @@
+{
+  "name": "crago-cla",
+  "version": "0.10.0",
+  "private": true,
+  "description": "Crago's CLA: composite laminate analysis (web app, desktop app via Tauri)",
+  "license": "MIT",
+  "scripts": {
+    "build:web": "python3 ui/build.py || python ui/build.py",
+    "build:desktop": "python3 ui/build.py --dist dist || python ui/build.py --dist dist",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "dependencies": {
+    "occt-import-js": "0.0.23"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

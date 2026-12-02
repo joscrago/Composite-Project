@@ -1,0 +1,25 @@
+[package]
+name = "crago-cla"
+version = "0.10.0"
+description = "Crago's CLA: composite laminate analysis"
+authors = ["Joshua Crago"]
+license = "MIT"
+repository = "https://github.com/joscrago/Composite-Project"
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

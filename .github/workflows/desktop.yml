@@ -1,0 +1,100 @@
+name: desktop
+
+# Builds the desktop app (src-tauri/) for Windows, macOS (Apple silicon and Intel) and Linux.
+#  - Pushing a tag like v0.10.0 builds every platform and attaches the installers to a draft GitHub release.
+#  - A pull request that touches the desktop app, or "Run workflow" on the Actions tab, builds the same
+#    installers and keeps them as downloadable artifacts of the run (no release).
+# Code signing is off until the secrets in PUBLISHING.md are added; the installers work unsigned.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["src-tauri/**", ".github/workflows/desktop.yml", "package.json", "package-lock.json", "ui/build.py"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest     # Apple silicon (M1 and later)
+            args: --target aarch64-apple-darwin
+          - platform: macos-latest     # Intel Macs
+            args: --target x86_64-apple-darwin
+          - platform: ubuntu-22.04     # .deb, .rpm and .AppImage
+            args: ""
+          - platform: windows-latest   # .exe (NSIS) and .msi installers
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Linux libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+
+      - name: Install the Tauri CLI and OpenCascade (bundled for offline STEP import)
+        run: npm ci
+
+      # macOS signing and notarization (see PUBLISHING.md). The variables are set only when the secrets exist:
+      # an empty APPLE_CERTIFICATE would make the build try, and fail, to import a certificate.
+      - name: Apple signing secrets, if set
+        if: startsWith(matrix.platform, 'macos')
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              { echo "$v<<__END__"; printenv "$v"; echo "__END__"; } >> "$GITHUB_ENV"
+            done
+            echo "Signing with the Apple Developer ID from the repository secrets"
+          else
+            echo "No Apple signing secrets: the app is ad-hoc signed (see PUBLISHING.md)"
+          fi
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Crago''s CLA {0}', github.ref_name) || '' }}
+          releaseBody: |
+            Desktop installers for Crago's CLA. The web version is at https://joscrago.github.io/Composite-Project/
+
+            - Windows: the .exe installer (or the .msi). Windows may say "Windows protected your PC": choose More info, then Run anyway.
+            - macOS: the .dmg for your Mac (aarch64 = Apple silicon, x64 = Intel). The first time, macOS may block it: open System Settings, Privacy & Security, and choose Open Anyway.
+            - Linux: the .AppImage (make it executable), or the .deb / .rpm package.
+
+            These builds are not code signed yet; see PUBLISHING.md.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}

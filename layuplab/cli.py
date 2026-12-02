@@ -303,6 +303,50 @@ def _section(args) -> int:
     return 0
 
 
+def _fem(args) -> int:
+    from . import bdf, fem
+    from .fem_f06 import write_f06
+    from .fem_models import tube_bdf
+    if args.write_tube:
+        Path(args.file).write_text(tube_bdf(n_circ=args.n_circ, n_len=args.n_len, tip=args.tip))
+        print(f"Wrote the design-project tube model to {args.file}")
+        return 0
+    try:
+        model = bdf.read_bdf(args.file)
+        res = fem.solve(model, criterion=args.criterion or "hashin", dT_uniform=args.dT_load, residual_dT=args.dT,
+                        subcases=[int(x) for x in args.subcase.split(",")] if args.subcase else None)
+    except (fem.FEMError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    u = f" ({args.units})" if args.units else " (model units)"
+    print(f"{args.file}: {model.summary()}")
+    if model.ignored:
+        print("Not used: " + ", ".join(f"{k} x{v}" for k, v in sorted(model.ignored.items())))
+    for w in model.warnings:
+        print("Warning: " + w)
+    for sc in res.subcases:
+        print(f"\nSubcase {sc.sid}{' - ' + sc.label if sc.label else ''}{u}")
+        a, r_ = sc.applied, sc.reaction_sum
+        print(f"  applied loads  F = ({a[0]:.6g}, {a[1]:.6g}, {a[2]:.6g})  M = ({a[3]:.6g}, {a[4]:.6g}, {a[5]:.6g}) about the origin")
+        print(f"  equilibrium    applied + reactions = {np.max(np.abs(a + r_)):.3g} (largest component)")
+        dmax = np.max(np.linalg.norm(sc.disp_basic[:, :3], axis=1))
+        i = int(np.argmax(np.linalg.norm(sc.disp_basic[:, :3], axis=1)))
+        print(f"  largest displacement {dmax:.6g} at grid {res.fm.gids[i]}")
+        for n in sc.notes:
+            print("  note: " + n)
+        ranked = sorted((e for e in sc.elements if np.isfinite(e.R)), key=lambda e: e.R)
+        if not ranked:
+            print("  no ply failure under any multiple of the loads (or no strengths in the material cards)")
+            continue
+        print(f"  {'element':>8} {'R':>9} {'margin':>9} {'ply':>4}  location  mode")
+        for e in ranked[:args.top]:
+            print(f"  {e.eid:8d} {e.R:9.4g} {e.R - 1:+9.4g} {e.ply:4d}  {e.location:8s}  {e.mode}")
+    if args.f06:
+        Path(args.f06).write_text(write_f06(res, units=args.units or ""))
+        print(f"\nWrote {args.f06}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="crago-cla", description="Crago's CLA (Composite Layer Analysis): CLT, failure and cascade.")
     p.add_argument("--version", action="version", version=f"Crago's CLA {__version__}")
@@ -416,6 +460,26 @@ def main(argv=None) -> int:
     sc.add_argument("-c", "--criterion", choices=CRITERIA)
     sc.add_argument("--units", choices=("SI", "US"), help="units of the STL coordinates and the loads")
     sc.set_defaults(func=_section)
+
+    fe = sub.add_parser("fem", help="laminated shell FE analysis of a NASTRAN/PATRAN bulk data file (.bdf)")
+    fe.add_argument("file", help="NASTRAN input (.bdf, .dat, .nas) with CQUAD4/CTRIA3, PCOMP/PSHELL, MAT8/MAT1, "
+                                 "loads and SPCs; or the file to write with --write-tube")
+    fe.add_argument("-c", "--criterion", choices=CRITERIA)
+    fe.add_argument("--dT", type=float, help="service minus stress-free (cure) temperature: the free-laminate "
+                                             "cure residual stress in every ply, not restrained by the supports")
+    fe.add_argument("--dT-load", dest="dT_load", type=float,
+                    help="a temperature change on every element applied as a load (restrained by the supports, "
+                         "like a NASTRAN TEMPD), on top of any TEMP loads")
+    fe.add_argument("--subcase", help="comma-separated subcase ids (default: all)")
+    fe.add_argument("--f06", help="write a Nastran-style .f06 of the results")
+    fe.add_argument("--top", type=int, default=10, help="elements to list, lowest R first (default 10)")
+    fe.add_argument("--units", help="label for the model's units (e.g. 'lbf, in, psi'); nothing is converted")
+    fe.add_argument("--write-tube", dest="write_tube", action="store_true",
+                    help="write the design-project tube as a shell model to FILE instead of analysing")
+    fe.add_argument("--n-circ", dest="n_circ", type=int, default=36)
+    fe.add_argument("--n-len", dest="n_len", type=int, default=24)
+    fe.add_argument("--tip", choices=("RBE2", "RBE3"), default="RBE2")
+    fe.set_defaults(func=_fem)
 
     args = p.parse_args(argv)
     return args.func(args)

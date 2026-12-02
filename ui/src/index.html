@@ -25,7 +25,7 @@
   if ((s.splash === "off" && !force) || auto) return; document.getElementById("splash").hidden = false; } catch (e) { document.getElementById("splash").hidden = false; } })();</script>
 <header class="topbar">
   <div class="brand">
-    <!--__FACE_TOPBAR__-->
+    <button type="button" class="brand-mark" id="about-btn" title="About Crago’s CLA" aria-label="About Crago’s CLA"><!--__FACE_TOPBAR__--></button>
     <h1>Crago’s CLA</h1><span class="sep"></span><p>Composite Layer Analysis</p>
   </div>
   <div class="tb-group">
@@ -211,15 +211,43 @@
     </div>
     <div class="md-body" id="set-body"></div>
     <div class="md-foot">
-      <div class="md-left"><button type="button" class="link-btn" id="set-reset">Restore defaults</button></div>
+      <div class="md-left"><button type="button" class="link-btn" id="set-reset">Restore defaults</button><button type="button" class="link-btn" id="set-about">About Crago’s CLA</button></div>
       <div class="md-right"><button type="button" class="btn primary" id="set-close">Done</button></div>
+    </div>
+  </form>
+</dialog>
+<dialog class="mat-dialog about-dialog" id="about-dialog" aria-labelledby="about-title">
+  <form method="dialog">
+    <div class="md-head about-head"><!--__FACE_ABOUT__--><div><h2 id="about-title">Crago’s CLA</h2><p class="md-sub" id="about-ver">Composite Layer Analysis</p></div></div>
+    <div class="md-body about-body">
+      <p>Composite laminate analysis: classical laminate theory, ply failure and progressive failure, tube and CAD section checks, and laminated shell finite elements from NASTRAN and PATRAN models. Made by Joshua Crago.</p>
+      <h3>Use it with engineering judgment</h3>
+      <p>This is a study and preliminary design tool. Its results rest on classical laminate theory, thin-wall beam theory and a linear shell model, with the assumptions listed on each sheet. Library materials are typical published values, not design allowables. Check results independently and against test data before you rely on them, and follow your organization’s design review and certification process. The software comes with no warranty (see the license).</p>
+      <h3>Your data stays here</h3>
+      <p>Everything runs on this computer. Nothing you type or open is uploaded or tracked. Settings and My materials are saved in this browser’s local storage. The only download the app makes on its own is OpenCascade for STEP and IGES import, from the jsDelivr CDN, the first time you open such a file (the desktop app includes it).</p>
+      <h3>License</h3>
+      <p>MIT License, copyright 2026 Joshua Crago. You may use, copy, change and share the software, including commercially, as long as the copyright and license notice go with it. It is provided “as is”, without warranty of any kind.</p>
+      <h3>Open-source parts</h3>
+      <ul class="about-list">
+        <li>Interface type: CLA Sans, a subset of IBM Plex Sans and Plex Sans Condensed, copyright 2017 IBM Corp., SIL Open Font License 1.1. Renamed because “Plex” is a Reserved Font Name.</li>
+        <li>Wordmark type: Red Hat Display and Red Hat Text, copyright The Red Hat Project Authors; startup screen: Bodoni Moda, copyright The Bodoni Moda Project Authors. Both SIL Open Font License 1.1.</li>
+        <li>STEP and IGES import: occt-import-js and Open CASCADE Technology, GNU LGPL 2.1, loaded as a separate, unmodified module.</li>
+        <li id="about-tauri" hidden>Desktop app: Tauri and its plugins, MIT or Apache 2.0.</li>
+      </ul>
+      <h3 id="about-get">Get the app</h3>
+      <div id="about-install"></div>
+    </div>
+    <div class="md-foot">
+      <div class="md-left"><a class="link-btn" href="https://github.com/joscrago/Composite-Project" target="_blank" rel="noopener">Source code, license and issues</a><a class="link-btn" href="https://github.com/joscrago/Composite-Project/releases" target="_blank" rel="noopener">Releases</a></div>
+      <div class="md-right"><button class="btn primary" value="close">Close</button></div>
     </div>
   </form>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
 <template id="tpl-face"><!--__FACE_TITLEBLOCK__--></template>
 <script>/*__LIBRARY__*/</script>
-<script>/*__ENGINE__*/</script>
+<script id="src-engine">/*__ENGINE__*/</script>
+<script id="src-fem">/*__FEM__*/</script>
 <script>/*__CAD__*/</script>
 <script>/*__XLSX__*/</script>
 <script>/*__F06__*/</script>

@@ -349,7 +349,8 @@
      needs an internet connection. The result is the same triangle mesh an STL gives. */
   const OCCT_VERSION = "0.0.23", OCCT_CDN = `https://cdn.jsdelivr.net/npm/occt-import-js@${OCCT_VERSION}/dist/`;
   let occtPromise = null;
-  function loadOCCT(base = OCCT_CDN) {
+  // the desktop app ships OpenCascade with it (ui/build.py --dist sets CLA_OCCT_BASE), so it works offline there
+  function loadOCCT(base = root.CLA_OCCT_BASE || OCCT_CDN) {
     if (occtPromise) return occtPromise;
     occtPromise = new Promise((resolve, reject) => {
       if (typeof document === "undefined") { reject(new Error("STEP import in the browser only (use the Python CLI with node for files on disk)")); return; }
@@ -357,7 +358,7 @@
       s.src = base + "occt-import-js.js"; s.async = true;
       s.onload = () => { if (typeof root.occtimportjs !== "function") { reject(new Error("OpenCascade did not load")); return; }
         root.occtimportjs({ locateFile: f => base + f }).then(resolve, reject); };
-      s.onerror = () => reject(new Error("Could not load OpenCascade from the CDN: STEP and IGES import need an internet connection the first time"));
+      s.onerror = () => reject(new Error(base === OCCT_CDN ? "Could not load OpenCascade from the CDN: STEP and IGES import need an internet connection the first time" : "Could not load OpenCascade from " + base));
       document.head.appendChild(s);
     }).catch(e => { occtPromise = null; throw e; });
     return occtPromise;
