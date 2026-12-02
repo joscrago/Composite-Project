@@ -44,6 +44,8 @@ The pieces, in `src-tauri/`:
 |---|---|
 | `tauri.conf.json` | the app's name, window size, icons, security policy and installer settings |
 | `tauri.linux.conf.json` | Linux-only overrides (package names cannot contain an apostrophe, so the Linux package is `crago-cla`) |
+
+The app's name is written with a typographic apostrophe, **Crago’s CLA**: the plain `'` breaks the Windows installer script.
 | `src/main.rs` | the few lines of Rust that open the window and switch on three plugins |
 | `capabilities/default.json` | what the page may ask the computer to do: show a Save dialog, write the file you picked, open web links in your browser. Nothing else |
 | `icons/` | app icons, drawn by `ui/brand.py --app-icons` |

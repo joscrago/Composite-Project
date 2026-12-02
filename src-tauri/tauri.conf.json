@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Crago's CLA",
+  "productName": "Crago’s CLA",
   "version": "../package.json",
   "identifier": "io.github.joscrago.cragocla",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Crago's CLA",
+        "title": "Crago’s CLA",
         "width": 1440,
         "height": 940,
         "minWidth": 900,
@@ -50,8 +50,12 @@
       "minimumSystemVersion": "10.15"
     },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "currentUser" }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }

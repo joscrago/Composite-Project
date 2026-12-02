@@ -59,16 +59,30 @@ jobs:
       - name: Install the Tauri CLI and OpenCascade (bundled for offline STEP import)
         run: npm ci
 
-      - uses: tauri-apps/tauri-action@v1
+      # macOS signing and notarization (see PUBLISHING.md). The variables are set only when the secrets exist:
+      # an empty APPLE_CERTIFICATE would make the build try, and fail, to import a certificate.
+      - name: Apple signing secrets, if set
+        if: startsWith(matrix.platform, 'macos')
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # macOS signing and notarization: used only when these secrets exist (see PUBLISHING.md)
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              { echo "$v<<__END__"; printenv "$v"; echo "__END__"; } >> "$GITHUB_ENV"
+            done
+            echo "Signing with the Apple Developer ID from the repository secrets"
+          else
+            echo "No Apple signing secrets: the app is ad-hoc signed (see PUBLISHING.md)"
+          fi
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: ${{ github.ref_type == 'tag' && format('Crago''s CLA {0}', github.ref_name) || '' }}
