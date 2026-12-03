@@ -238,14 +238,19 @@
   function wallFromLoops(loops2d, mode = "auto", n = 180) {
     const loops = loops2d.slice().sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
     if (!loops.length) throw new Error("The cutting plane does not intersect the part");
-    if (mode === "auto") mode = loops.length >= 2 && Math.abs(polygonArea(loops[1])) > 0 ? "solid" : "surface";
+    const autoMode = mode === "auto";
+    if (autoMode) mode = loops.length >= 2 && Math.abs(polygonArea(loops[1])) > 0 ? "solid" : "surface";
     const ccw = p => (polygonArea(p) > 0 ? p : p.slice().reverse());
     const outer = ccw(loops[0]);
-    if (mode === "surface") return { mode, midline: resample(outer, n), thickness: null, outer, inner: null };
+    if (mode === "surface") {
+      const warning = autoMode ? "Single loop treated as a closed thin-walled mid-line; solid open sections (e.g. C-channels or I-beams) are not valid for closed-cell torsion." : null;
+      return { mode, midline: resample(outer, n), thickness: null, outer, inner: null, warning };
+    }
     if (loops.length < 2) throw new Error("A solid wall needs an outer and an inner face: this cut has one loop (try the surface mode)");
     const inner = ccw(loops[1]), ro = resample(outer, n), nr = nearestOnPolygon(ro, inner);
+    const warning = loops.length > 2 ? `Cut has ${loops.length} loops; only the 2 largest were used (single-cell approximation).` : null;
     return { mode, midline: ro.map((p, i) => [0.5 * (p[0] + nr.near[i][0]), 0.5 * (p[1] + nr.near[i][1])]), thickness: nr.dist,
-             outer, inner, solidArea: polygonArea(outer) - polygonArea(inner) };
+             outer, inner, solidArea: polygonArea(outer) - polygonArea(inner), warning };
   }
 
   // ------------------------------------------------------------------ thin-walled section
@@ -274,7 +279,9 @@
   }
   // Nx(s) and Nxy(s) at each mid-line point of a single-cell closed section with a uniform wall
   function sectionRunningLoads(sec, loads) {
+    if (!(sec.area > 0) || Math.abs(sec.enclosed) <= 1e-12 * sec.perimeter * sec.perimeter) throw new Error("Section has zero enclosed area or zero wall area; cannot solve thin-walled running loads");
     const p = sec.points, n = p.length, det = sec.Iuu * sec.Iww - sec.Iuw * sec.Iuw;
+    if (Math.abs(det) <= 1e-18 * (sec.Iuu * sec.Iww + 1e-30)) throw new Error("Section second moments of area are degenerate (collinear mid-line)");
     const solve2 = (x, y) => [(sec.Iww * x - sec.Iuw * y) / det, (sec.Iuu * y - sec.Iuw * x) / det];
     const [a, b] = solve2(loads.Bu || 0, loads.Bw || 0), [a1, b1] = solve2(loads.Vu || 0, loads.Vw || 0);
     const Nx = p.map(q => ((loads.N || 0) / sec.area + a * q[0] + b * q[1]) * sec.t);

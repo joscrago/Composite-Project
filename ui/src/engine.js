@@ -60,6 +60,7 @@
       if (v !== null && v !== undefined && v !== "") m[k] = v;
     }
     for (const r of REQUIRED) if (!(isFinite(m[r]) && (r === "nu12" ? m[r] >= 0 : m[r] > 0))) throw new Error(`Material is missing ${r}`);
+    if (!(1 - m.nu12 * m.nu12 * m.E2 / m.E1 > 0)) throw new Error("Invalid elastic constants: 1 - ν₁₂·ν₂₁ must be positive");
     m.name = m.name || m.key || "custom material";
     m.key = m.key || m.name;
     if (!(m.t_ply > 0)) m.t_ply = 0.125;
@@ -123,9 +124,20 @@
         this.i++;
         const m = /^\d+/.exec(this.s.slice(this.i));
         if (!m) throw new LayupError(`Expected a repeat count after '_' at position ${this.i + 1}`);
-        this.i += m[0].length; return parseInt(m[0], 10);
+        this.i += m[0].length;
+        const n = parseInt(m[0], 10);
+        if (n < 1) throw new LayupError("Repeat count must be at least 1");
+        return n;
       }
-      if (allowBare) { const m = /^\d+/.exec(this.s.slice(this.i)); if (m) { this.i += m[0].length; return parseInt(m[0], 10); } }
+      if (allowBare) {
+        const m = /^\d+/.exec(this.s.slice(this.i));
+        if (m) {
+          this.i += m[0].length;
+          const n = parseInt(m[0], 10);
+          if (n < 1) throw new LayupError("Repeat count must be at least 1");
+          return n;
+        }
+      }
       return 1;
     }
     bar() {
@@ -143,7 +155,10 @@
     seq() { let out = this.item(); while (this.peek() === "/" || this.peek() === ",") { this.i++; out = out.concat(this.item()); } return out; }
     item() {
       const mult = /^(\d+)\(/.exec(this.s.slice(this.i));     // leading multiplier: 2(45/0/-45)
-      if (mult) this.i += mult[1].length;
+      if (mult) {
+        if (parseInt(mult[1], 10) < 1) throw new LayupError("Group multiplier must be at least 1");
+        this.i += mult[1].length;
+      }
       if (this.peek() === "(") {
         this.i++; let inner = this.seq(); this.eat(")"); const n = this.count(true) * (mult ? parseInt(mult[1], 10) : 1); const t = this.tag();
         if (inner.some(p => p[1])) throw new LayupError("A mid-plane (bar) ply cannot be inside a repeated group");
@@ -186,6 +201,7 @@
     const m = /^_?(\d*)((?:[oO]_?)?[sS]?)(\d*)([tT]?)$/.exec(rest);
     if (!m || (/^[oO]/.test(m[2]) && !/[sS]$/.test(m[2]))) throw new LayupError(`Could not read the suffix '${rest}'`);
     const nb = m[1] ? parseInt(m[1], 10) : 1, sym = !!m[2], na = m[3] ? parseInt(m[3], 10) : 1;
+    if ((m[1] && nb < 1) || (m[3] && na < 1)) throw new LayupError("Repeat count must be at least 1");
     if (/^[oO]/.test(m[2])) {          // odd symmetric: the last ply listed is the mid-plane ply
       if (plies.slice(0, -1).some(q => q[1])) throw new LayupError("Use either 'os' or a barred mid-plane ply, not both");
       plies = plies.slice(0, -1).concat([[plies[plies.length - 1][0], true, plies[plies.length - 1][2]]]);

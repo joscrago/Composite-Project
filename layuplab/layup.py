@@ -82,12 +82,18 @@ class _Parser:
                     return 1
                 raise LayupError(f"Expected a count after '_' at position {self.i}")
             self.i = m.end()
-            return int(m.group(0))
+            n = int(m.group(0))
+            if n < 1:
+                raise LayupError("Repeat count must be at least 1")
+            return n
         if allow_bare:
             m = re.compile(r"\d+").match(self.s, self.i)
             if m:
                 self.i = m.end()
-                return int(m.group(0))
+                n = int(m.group(0))
+                if n < 1:
+                    raise LayupError("Repeat count must be at least 1")
+                return n
         return 1
 
     def bar(self) -> bool:
@@ -120,6 +126,8 @@ class _Parser:
     def item(self) -> list[tuple[float, bool]]:
         mult = re.compile(r"(\d+)\(").match(self.s, self.i)     # leading multiplier: 2(45/0/-45)
         if mult:
+            if int(mult.group(1)) < 1:
+                raise LayupError("Group multiplier must be at least 1")
             self.i = mult.end() - 1
         if self.peek() == "(":
             self.i += 1
@@ -194,6 +202,8 @@ def parse_layup_tagged(notation: str | list | tuple) -> list[tuple[float, str | 
     n_before = int(m.group(1)) if m.group(1) else 1
     sym = bool(m.group(2))
     n_after = int(m.group(3)) if m.group(3) else 1
+    if (m.group(1) and n_before < 1) or (m.group(3) and n_after < 1):
+        raise LayupError("Repeat count must be at least 1")
     if m.group(2)[:1] in ("o", "O"):                    # odd symmetric: last ply is the mid-plane ply
         if any(b for _, b, _ in plies[:-1]):
             raise LayupError("Use either 'os' or a barred mid-plane ply, not both")
