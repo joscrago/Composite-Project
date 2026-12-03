@@ -2049,7 +2049,7 @@ tr.muted td { color: var(--ink-3); }
         const s = c.raw(k); if (!s) continue;
         if (s.toUpperCase() === "THRU") {
           if (!gms.length) throw new FEMError(`RBE2 (line ${c.line}): 'THRU' has no starting grid`);
-          const b = this.int(k + 1);
+          const b = c.int(k + 1);
           if (b === null || b < gms[gms.length - 1]) throw new FEMError(`RBE2 (line ${c.line}): invalid range ${gms[gms.length - 1]} THRU ${b}`);
           for (let g = gms[gms.length - 1] + 1; g < b; g++) gms.push(g);
         }
