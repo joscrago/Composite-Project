@@ -58,6 +58,13 @@ def test_missing_required_property_is_reported():
         material_from_record({"key": "x", "units": "SI", "E1": 100})
 
 
+def test_unstable_elastic_constants_are_rejected():
+    rec = {"key": "bad", "units": "SI", "E1": 10, "E2": 30, "G12": 5, "nu12": 0.7,
+           "Xt": 100, "Xc": 100, "Yt": 40, "Yc": 100, "S": 50, "t_ply": 0.125}
+    with pytest.raises(ValueError, match="nu12\\*nu21"):
+        material_from_record(rec)
+
+
 def test_user_folder_and_files(tmp_path, monkeypatch):
     m = LIBRARY[TAPE]
     rec = material_to_record(m, "US")

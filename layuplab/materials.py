@@ -183,6 +183,10 @@ def material_from_record(rec: dict) -> Lamina:
     for req in ("E1", "E2", "G12", "nu12", "Xt", "Xc", "Yt", "Yc", "S"):
         if req not in kw:
             raise ValueError(f"material record is missing {req}")
+    if any(kw[k] <= 0 for k in ("E1", "E2", "G12", "Xt", "Xc", "Yt", "Yc", "S")) or kw.get("t_ply", 0.125) <= 0:
+        raise ValueError("Stiffness, strengths, and ply thickness must be positive")
+    if kw["nu12"] < 0 or 1.0 - (kw["nu12"] ** 2) * (kw["E2"] / kw["E1"]) <= 0:
+        raise ValueError("Invalid elastic constants: 1 - nu12*nu21 must be positive")
     kw.setdefault("name", kw.get("key", "custom material"))
     allowed = set(Lamina.__dataclass_fields__)
     return Lamina(**{k: v for k, v in kw.items() if k in allowed})

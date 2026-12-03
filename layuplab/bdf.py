@@ -94,7 +94,11 @@ class Card:
         while k <= n:
             s = self.raw(k).upper()
             if s == "THRU":
+                if not out:
+                    raise ValueError(f"{self.name} (line {self.line}): 'THRU' has no starting ID")
                 a, b = out[-1], self.int(k + 1)
+                if b is None or b < a:
+                    raise ValueError(f"{self.name} (line {self.line}): invalid range {a} THRU {b}")
                 out.extend(range(a + 1, b + 1))
                 k += 2
                 continue
@@ -563,7 +567,10 @@ def _read_card(c: Card, m: Model) -> None:
         p1 = c.real(3, 0.0)
         ps = tuple(c.real(3 + k, p1) for k in range(4))
         if c.str(7) == "THRU":
-            eids = list(range(eid, c.int(8) + 1))
+            e2 = c.int(8)
+            if e2 is None or e2 < eid:
+                raise ValueError(f"PLOAD4 (line {c.line}): invalid range {eid} THRU {e2}")
+            eids = list(range(eid, e2 + 1))
         else:
             eids = [eid]
         cid = c.int(9, 0)
@@ -604,7 +611,12 @@ def _read_card(c: Card, m: Model) -> None:
             if not s:
                 continue
             if s.upper() == "THRU":
-                gms.extend(range(gms[-1] + 1, c.int(k + 1)))
+                if not gms:
+                    raise ValueError(f"RBE2 (line {c.line}): 'THRU' has no starting grid")
+                b = c.int(k + 1)
+                if b is None or b < gms[-1]:
+                    raise ValueError(f"RBE2 (line {c.line}): invalid range {gms[-1]} THRU {b}")
+                gms.extend(range(gms[-1] + 1, b))
             elif _is_int(s):
                 gms.append(int(s))
             else:

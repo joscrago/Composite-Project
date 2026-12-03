@@ -31,7 +31,10 @@ def test_parse(text, expected):
     assert parse_layup(text) == [float(a) for a in expected]
 
 
-@pytest.mark.parametrize("bad", ["", "[0/90", "[0/45/90bar]", "[0/90bar/45]s", "[0/x]s", "[(0/90bar)2]s"])
+@pytest.mark.parametrize("bad", [
+    "", "[0/90", "[0/45/90bar]", "[0/90bar/45]s", "[0/x]s", "[(0/90bar)2]s",
+    "[0_0/90]s", "[0/90]0s", "[0(45/90)]s", "[0/90]0",
+])
 def test_errors(bad):
     with pytest.raises(LayupError):
         parse_layup(bad)
