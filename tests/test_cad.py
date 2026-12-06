@@ -144,6 +144,17 @@ def test_surface_mode_and_open_mesh(tmp_path):
     assert loops and not any(lp["closed"] for lp in loops)
 
 
+def test_wall_warnings_and_degenerate_section():
+    from layuplab.cad import wall_from_loops
+    w_auto = wall_from_loops([rect(40.0, 20.0)], mode="auto")
+    assert w_auto["mode"] == "surface" and w_auto["warning"]
+    w_multi = wall_from_loops([rect(40.0, 20.0), rect(30.0, 10.0), rect(10.0, 5.0)], mode="auto")
+    assert w_multi["mode"] == "solid" and w_multi["warning"]
+    collinear = ThinWallSection(np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]]), 1.0)
+    with pytest.raises(ValueError, match="zero enclosed area"):
+        section_running_loads(collinear, SectionLoads(T=100.0))
+
+
 # ---- STEP / IGES through OpenCascade (occt-import-js under Node.js); skipped when it is not installed
 FIXTURES = __import__("pathlib").Path(__file__).resolve().parents[1] / "ui" / "tests" / "fixtures"
 

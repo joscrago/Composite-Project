@@ -298,3 +298,9 @@ def test_mechanism_is_reported():
     txt = "\n".join(l for l in txt.splitlines() if not l.startswith("SPC1"))
     with pytest.raises(fem.FEMError, match="not fully supported"):
         run(txt)
+
+
+def test_descending_thru_is_rejected():
+    deck = "BEGIN BULK\nGRID,1,,0.,0.,0.\nSPC1,1,123456,10,THRU,5\nENDDATA\n"
+    m = bdf.read_bdf(deck)
+    assert any("invalid range" in w for w in m.warnings)
