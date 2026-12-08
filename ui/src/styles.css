@@ -10,6 +10,7 @@
   --rule: #b4b9be; --rule-2: #d8dbde; --rule-3: #eceef0;
   --accent: #0f4c8a; --accent-ink: #ffffff; --accent-wash: #e4ecf5;
   --critical: #c0271d; --critical-wash: #fbe9e7; --good-ink: #2d6a2e; --warn-ink: #8a5500; --warn-wash: #fbf1de;
+  --changed: #ffdf7a; --changed-edge: #c99700; --changed-ink: #161616;   /* highlighter on values a new calculation changed */
   /* ply families and plot series: validated categorical palette, muted for print */
   --p0: #2d6fb8; --p45: #c8613a; --p90: #1c9a80; --p22: #b8841a; --p60: #b8577f; --p30: #3f8a2f; --pX: #6e5bc4;
   --plot-1: #2d6fb8; --plot-2: #c8613a; --plot-3: #1c9a80; --plot-ref: #7b8188;
@@ -35,6 +36,7 @@
   --rule: #3c4146; --rule-2: #2f3337; --rule-3: #262a2e;
   --accent: #7fb0f0; --accent-ink: #0f1720; --accent-wash: #1f2f44;
   --critical: #ff7a6b; --critical-wash: #3a1f1c; --good-ink: #8cc98e; --warn-ink: #e0a84a; --warn-wash: #33291a;
+  --changed: #5a4810; --changed-edge: #b8902a; --changed-ink: #f3f4f5;
   --p0: #5b97db; --p45: #d9784f; --p90: #35b596; --p22: #b8892c; --p60: #d27499; --p30: #62a852; --pX: #9584e0;
   --plot-1: #5b97db; --plot-2: #d9784f; --plot-3: #35b596; --plot-ref: #80868c;
   --dv-bg: #1b1e21; --dv-ink: #e6e8ea; --dv-ink-2: #a9afb5; --dv-rule: #5d6369; --dv-hl: #7fb0f0; --dv-red: #ff7a6b; --dv-fill: #1b1e21;
@@ -65,6 +67,16 @@ b, strong { font-weight: 600; }
 .num, table, .kf-value, input[type="number"], .readout { font-variant-numeric: tabular-nums lining-nums; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Changed values (iteration aid): after an edit, each result whose value changed gets a highlighter wash that fades,
+   and keeps a "Previous: …" tooltip until the next edit. The wash outranks inline styles, so shaded cells (the criteria
+   matrix) take it and dark ink while it is strong, then return to their shading. Reduced motion gets a steady outline
+   instead. Settings › Numbers › Changed values turns it off (app.js then skips the flash). */
+.cla-changed { border-radius: 2px; animation: cla-changed 2.6s ease-out 1; }
+@keyframes cla-changed {   /* animation values outrank inline styles, so shaded cells take the wash and dark ink too */
+  0%, 27% { background-color: var(--changed); color: var(--changed-ink); box-shadow: inset 0 0 0 1px var(--changed-edge); }
+  100% { background-color: transparent; box-shadow: inset 0 0 0 1px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .cla-changed { animation: none; box-shadow: inset 0 0 0 2px var(--changed-edge); } }
 a { color: var(--accent); }
 
 /* ------------------------------------------------------------------ menu bar */
@@ -329,7 +341,7 @@ input[type="range"].scrubber:focus-visible { outline: none; }
 .tbl-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule-2); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { padding: calc(4px * var(--pad) + 1px) 9px; text-align: right; border-bottom: 1px solid var(--rule-3); white-space: nowrap; }
-th { font-family: var(--cond); font-weight: 500; color: var(--ink-2); background: var(--sheet); position: sticky; top: 0; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--cond); font-weight: 500; color: var(--ink-2); background: var(--sheet); position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--rule); }
 td.l, th.l { text-align: left; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--field-off); }
@@ -452,7 +464,7 @@ tr.muted td { color: var(--ink-3); }
 #tool-fem tr.sel td { box-shadow: inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
 #tool-fem tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
 .fe-plies { margin-top: 8px; max-height: 440px; overflow-y: auto; }
-.fe-plies thead th { position: sticky; top: 0; background: var(--sheet); }
+.fe-plies thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); }
 .cad-fig { margin: 0; border: 1px solid var(--rule-2); background: var(--sheet); padding: 6px; }
 .cad-fig svg { display: block; width: 100%; height: auto; }
 .cad-lab { font-size: 11.5px; fill: var(--ink-2); font-family: var(--sans); }
@@ -552,4 +564,4 @@ tr.muted td { color: var(--ink-3); }
   .splash-bar i { animation: none; width: 120px; }
   .splash { transition: none; }
 }
-@media print { .splash { display: none !important; } }
+@media print { .splash { display: none !important; } .cla-changed { animation: none !important; box-shadow: none !important; } }
