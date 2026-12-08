@@ -352,6 +352,30 @@
     return { N, M, dT, dC, eps0, kappa, NT, MT, plies };
   }
 
+  // Ply stresses and mechanical strains (1-2 axes) per unit N1..N3, M1..M3 and per unit ΔT, at the bottom, middle
+  // and top of every ply: any load state is then a weighted sum (CLT is linear), which is what the shell recovery
+  // uses instead of a full solve per element. Layout: [case 0..6][ply][point 0..2][σ1 σ2 τ12 ε1 ε2 γ12].
+  const UNITS = new WeakMap();
+  function laminateUnits(lam) {
+    let U = UNITS.get(lam); if (U) return U;
+    const np = lam.plies.length, data = new Float64Array(7 * np * 18);
+    const cases = [[[1, 0, 0], [0, 0, 0], 0], [[0, 1, 0], [0, 0, 0], 0], [[0, 0, 1], [0, 0, 0], 0],
+                   [[0, 0, 0], [1, 0, 0], 0], [[0, 0, 0], [0, 1, 0], 0], [[0, 0, 0], [0, 0, 1], 0], [[0, 0, 0], [0, 0, 0], 1]];
+    cases.forEach(([N, M, dT], u) => {
+      const r = solve(lam, N, M, dT, 0);
+      r.plies.forEach((pl, k) => { for (let j = 0; j < 3; j++) for (let c = 0; c < 3; c++) {
+        data[((u * np + k) * 3 + j) * 6 + c] = pl.stress_12[j][c]; data[((u * np + k) * 3 + j) * 6 + 3 + c] = pl.strain_12[j][c]; } });
+    });
+    U = { np, data }; UNITS.set(lam, U); return U;
+  }
+  // σ and ε at ply k, point j for the load (N, M, ΔT) given as coef[0..6]; written into out (length 6)
+  function unitCombine(U, coef, k, j, out) {
+    const { np, data } = U;
+    for (let c = 0; c < 6; c++) out[c] = 0;
+    for (let u = 0; u < 7; u++) { const w = coef[u]; if (!w) continue; const b = ((u * np + k) * 3 + j) * 6; for (let c = 0; c < 6; c++) out[c] += w * data[b + c]; }
+    return out;
+  }
+
   // In-plane constants from [A]^-1 and flexural from [D]^-1 (course convention: B treated as zero)
   function engineeringConstants(lam) {
     const a = inv(lam.A), d = inv(lam.D), h = lam.h;
@@ -480,9 +504,34 @@
 
   // smallest R >= 0 with FI(s0 + R s1) >= 1 at one point (same algorithm as Python)
   const LOGGRID = Array.from({ length: 600 }, (_, i) => Math.pow(10, -5 + (i * 9) / 599));
-  function strengthRatioPoint(crit, s0, s1, e0, e1, m, dis, f12, ha) {
+  function strengthRatioPointRef(crit, s0, s1, e0, e1, m, dis, f12, ha) {
     const fi = R => failureIndex(crit, add(s0, scl(s1, R)), add(e0, scl(e1, R)), m, dis, f12, ha);
     if (failureIndex(crit, s0, e0, m, dis, f12, ha) >= 1) return 0;
+    const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
+    if (!(ratio > 0)) return Infinity;
+    const lam0 = 1 / ratio;
+    let lo = 0, hi = -1;
+    for (let i = 0; i < LOGGRID.length; i++) { const R = lam0 * LOGGRID[i]; if (fi(R) >= 1) { hi = R; lo = i ? lam0 * LOGGRID[i - 1] : 0; break; } }
+    if (hi < 0) return Infinity;
+    for (let r = 0; r < 3; r++) {
+      let nlo = lo, nhi = hi;
+      for (let j = 0; j <= 64; j++) { const R = lo + (hi - lo) * j / 64; if (j === 64 || fi(R) >= 1) { nhi = R; nlo = j ? lo + (hi - lo) * (j - 1) / 64 : lo; break; } }
+      lo = nlo; hi = nhi;
+    }
+    return hi;
+  }
+  // allocation-free version of strengthRatioPointRef (identical grid and refinement, identical result)
+  const ZERO3 = [0, 0, 0];
+  function strengthRatioPoint(crit, s0, s1, e0, e1, m, dis, f12 = -0.5, ha = 0) {
+    dis = dis || EMPTY;
+    if (dis.has("FT") && dis.has("FC")) return Infinity;
+    const ci = CRIT_ID[crit]; if (ci === undefined) throw new Error("Unknown criterion " + crit);
+    const c = mconst(m, f12, ha), nm = NMODES[ci], tsai = ci === 2 || ci === 3;
+    const fiberOnly = tsai && (dis.has("MT") || dis.has("MC") || dis.has("S"));
+    const keep = new Uint8Array(5); ["FT", "FC", "MT", "MC", "S"].forEach((k, i) => { keep[i] = tsai || ci === 4 && i === 4 ? 1 : (dis.has(k) ? 0 : 1); });
+    const S0 = fiberOnly ? [s0[0], 0, 0] : s0, S1v = fiberOnly ? [s1[0], 0, 0] : s1;
+    const fi = R => { modesAt(MB, ci, c, S0, S1v, e0 || ZERO3, e1 || ZERO3, R); let v = 0; for (let i = 0; i < nm; i++) if (keep[i] && MB[i] > v) v = MB[i]; return v; };
+    if (fi(0) >= 1) return 0;
     const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
     if (!(ratio > 0)) return Infinity;
     const lam0 = 1 / ratio;
@@ -502,7 +551,7 @@
   // Exact first-failure load factor along s0 + R·s1 for an undamaged ply (used to screen layups quickly).
   // Between sign changes of σ1, σ2, τ12, ε1, ε2, γ12 every mode index is a polynomial of degree ≤ 2 in R,
   // so each interval is fitted exactly from three samples and solved in closed form.
-  function fastStrengthRatio(crit, s0, s1, e0, e1, m, f12, ha, cap) {
+  function fastStrengthRatioRef(crit, s0, s1, e0, e1, m, f12, ha, cap) {
     const fi = R => modeIndices(crit, add(s0, scl(s1, R)), add(e0, scl(e1, R)), m, f12, ha);
     const max0 = Math.max(...Object.values(fi(0)));
     if (max0 >= 1) return 0;
@@ -555,6 +604,147 @@
     }
     return Infinity;
   }
+  // ---- allocation-free version of fastStrengthRatioRef (same breakpoints, samples, fits and polishing) ----
+  // Material constants per criterion are cached; every mode index is written into a reused buffer, so a point
+  // costs no garbage. This is what makes the ply map and the shell recovery fast.
+  const MCONST = new WeakMap();
+  function mconst(m, f12, ha) {
+    let c = MCONST.get(m);
+    if (!c || c.f12 !== f12 || c.ha !== ha) {
+      const a = strainAllowables(m), F11 = 1 / (m.Xt * m.Xc), F22 = 1 / (m.Yt * m.Yc);
+      c = { f12, ha, Xt: m.Xt, Xc: m.Xc, Yt: m.Yt, Yc: m.Yc, S: m.S, e1t: a.e1t, e1c: a.e1c, e2t: a.e2t, e2c: a.e2c, g12u: a.g12u,
+            fabric: isFabric(m), ST: STransverse(m), F1: 1 / m.Xt - 1 / m.Xc, F2: 1 / m.Yt - 1 / m.Yc, F11, F22, F66: 1 / m.S ** 2,
+            F12: f12 * Math.sqrt(F11 * F22), cap0: [Math.min(m.Xt, m.Xc), Math.min(m.Yt, m.Yc), m.S] };
+      c.mcK = (m.Yc / (2 * c.ST)) ** 2 - 1;
+      MCONST.set(m, c);
+    }
+    return c;
+  }
+  const CRIT_ID = { max_stress: 0, max_strain: 1, tsai_hill: 2, tsai_wu: 3, hashin: 4 };
+  const NMODES = [5, 5, 1, 1, 4];
+  // mode indices of s0 + R s1 (and e0 + R e1) into out[]; same cleaning and formulas as modeIndices
+  function modesAt(out, ci, c, s0, s1, e0, e1, R) {
+    let a = s0[0] + R * s1[0], b = s0[1] + R * s1[1], t = s0[2] + R * s1[2];
+    let mx = Math.max(Math.abs(a), Math.abs(b), Math.abs(t)), tol = 1e-9 * mx;
+    if (Math.abs(a) < tol) a = 0; if (Math.abs(b) < tol) b = 0; if (Math.abs(t) < tol) t = 0;
+    switch (ci) {
+      case 0: out[0] = a > 0 ? a / c.Xt : 0; out[1] = a < 0 ? -a / c.Xc : 0; out[2] = b > 0 ? b / c.Yt : 0; out[3] = b < 0 ? -b / c.Yc : 0; out[4] = Math.abs(t) / c.S; return;
+      case 1: {
+        let x = e0[0] + R * e1[0], y = e0[1] + R * e1[1], g = e0[2] + R * e1[2];
+        mx = Math.max(Math.abs(x), Math.abs(y), Math.abs(g)); tol = 1e-9 * mx;
+        if (Math.abs(x) < tol) x = 0; if (Math.abs(y) < tol) y = 0; if (Math.abs(g) < tol) g = 0;
+        out[0] = x > 0 ? x / c.e1t : 0; out[1] = x < 0 ? -x / c.e1c : 0; out[2] = y > 0 ? y / c.e2t : 0; out[3] = y < 0 ? -y / c.e2c : 0; out[4] = Math.abs(g) / c.g12u; return; }
+      case 2: { const X = a >= 0 ? c.Xt : c.Xc, Y = b >= 0 ? c.Yt : c.Yc; out[0] = (a / X) ** 2 - a * b / X ** 2 + (b / Y) ** 2 + (t / c.S) ** 2; return; }
+      case 3: out[0] = c.F1 * a + c.F2 * b + c.F11 * a * a + c.F22 * b * b + c.F66 * t * t + 2 * c.F12 * a * b; return;
+      default: {
+        const sh = (t / c.S) ** 2;
+        if (c.fabric) { out[0] = a >= 0 ? (a / c.Xt) ** 2 + sh : 0; out[1] = a < 0 ? (a / c.Xc) ** 2 : 0; out[2] = b >= 0 ? (b / c.Yt) ** 2 + sh : 0; out[3] = b < 0 ? (b / c.Yc) ** 2 : 0; return; }
+        out[0] = a >= 0 ? (a / c.Xt) ** 2 + c.ha * sh : 0; out[1] = a < 0 ? (a / c.Xc) ** 2 : 0;
+        out[2] = b >= 0 ? (b / c.Yt) ** 2 + sh : 0; out[3] = b < 0 ? (b / (2 * c.ST)) ** 2 + c.mcK * b / c.Yc + sh : 0; return; }
+    }
+  }
+  const MB = new Float64Array(5), Y0 = new Float64Array(5), Y1 = new Float64Array(5), Y2 = new Float64Array(5), BPS = new Float64Array(16);
+  function fiMaxAt(ci, c, s0, s1, e0, e1, R) { modesAt(MB, ci, c, s0, s1, e0, e1, R); let v = MB[0]; for (let i = 1; i < NMODES[ci]; i++) if (MB[i] > v) v = MB[i]; return v; }
+  function fastStrengthRatio(crit, s0, s1, e0, e1, m, f12 = -0.5, ha = 0, cap) {
+    const ci = CRIT_ID[crit]; if (ci === undefined) throw new Error("Unknown criterion " + crit);
+    const c = mconst(m, f12, ha), nm = NMODES[ci];
+    if (fiMaxAt(ci, c, s0, s1, e0, e1, 0) >= 1) return 0;
+    let nb = 0; BPS[nb++] = 0;
+    for (let k = 0; k < 3; k++) {
+      if (s1[k] !== 0) { const r = -s0[k] / s1[k]; if (r > 0 && r < cap) BPS[nb++] = r; }
+      if (e1[k] !== 0) { const r = -e0[k] / e1[k]; if (r > 0 && r < cap) BPS[nb++] = r; }
+    }
+    // insertion sort (at most 7 values), then the cap
+    for (let i = 1; i < nb; i++) { const v = BPS[i]; let j = i - 1; while (j >= 0 && BPS[j] > v) { BPS[j + 1] = BPS[j]; j--; } BPS[j + 1] = v; }
+    BPS[nb++] = cap;
+    let np = 1;   // merge breakpoints closer than 1e-9 relative (in place)
+    for (let i = 1; i < nb; i++) { const b = BPS[i]; if (b - BPS[np - 1] > 1e-9 * Math.max(b, 1e-30)) BPS[np++] = b; else BPS[np - 1] = Math.max(BPS[np - 1], b); }
+    const fiMax = R => fiMaxAt(ci, c, s0, s1, e0, e1, R);
+    const polish = (r, a, b) => {
+      for (const d of [1e-7, 1e-4, 1e-2]) {
+        let lo = Math.max(a, r * (1 - d)), hi = Math.min(b, r * (1 + d));
+        if (fiMax(hi) < 1) continue;
+        if (fiMax(lo) >= 1) { if (lo === a) return a; continue; }
+        for (let it = 0; it < 60 && hi - lo > 1e-8 * hi; it++) { const md = 0.5 * (lo + hi); if (fiMax(md) >= 1) hi = md; else lo = md; }
+        return hi;
+      }
+      return NaN;
+    };
+    for (let k = 0; k + 1 < np; k++) {
+      const a = BPS[k], b = BPS[k + 1]; if (!(b > a)) continue;
+      const w = Math.min(b - a, Math.max(cap * 1e-3, 1e-12));
+      const x0 = a + 0.25 * w, x1 = a + 0.5 * w, x2 = a + 0.75 * w;
+      modesAt(Y0, ci, c, s0, s1, e0, e1, x0); modesAt(Y1, ci, c, s0, s1, e0, e1, x1); modesAt(Y2, ci, c, s0, s1, e0, e1, x2);
+      let first = Infinity;
+      for (let q = 0; q < nm; q++) {
+        const y0 = Y0[q], y1 = Y1[q], y2 = Y2[q];
+        const d01 = (y1 - y0) / (x1 - x0), d12 = (y2 - y1) / (x2 - x1), c2 = (d12 - d01) / (x2 - x0);
+        const c1 = d01 - c2 * (x0 + x1), c0 = y0 - c1 * x0 - c2 * x0 * x0;
+        const scale = Math.max(Math.abs(y0), Math.abs(y1), Math.abs(y2), 1);
+        if ((c2 * a + c1) * a + c0 >= 1 - 1e-12 && fiMax(a + 1e-12 * Math.max(a, 1e-30)) >= 1) { if (a < first) first = a; continue; }
+        let r1 = NaN, r2 = NaN;
+        if (Math.abs(c2) * w * w <= 1e-12 * scale) { if (c1 !== 0) r1 = (1 - c0) / c1; }
+        else { const disc = c1 * c1 - 4 * c2 * (c0 - 1);
+          if (disc >= 0) { const qq = -0.5 * (c1 + Math.sign(c1 || 1) * Math.sqrt(disc)); r1 = qq / c2; if (qq !== 0) r2 = (c0 - 1) / qq; } }
+        if (r2 < r1) { const tmp = r1; r1 = r2; r2 = tmp; }
+        for (const r of [r1, r2]) {
+          if (!(r > a && r <= b * (1 + 1e-12))) continue;
+          const rp = polish(r, a, b);
+          if (rp === rp) { if (rp < first) first = rp; break; }
+        }
+      }
+      if (isFinite(first)) return first;
+    }
+    return Infinity;
+  }
+  // Unit responses of a laminate grouped into ply "types": plies with the same material and the same stresses
+  // per unit Nx, Ny, Nxy and under the residual (every ply of one angle under membrane load) are solved once.
+  // Cached by the laminate's content, so a new ply map (every edit) reuses the work.
+  const EVAL_CACHE = new Map();
+  let matIds = new WeakMap(), matNext = 1;
+  const matId = m => { let i = matIds.get(m); if (!i) { i = matNext++; matIds.set(m, i); } return i; };
+  const lamSig = lam => lam.plies.map(p => `${matId(p.mat)}:${p.angle}:${p.t}`).join("|");
+  function laminateEvaluator(lam, dT = 0, dC = 0) {
+    if (lam._ev && lam._ev.dT === dT && lam._ev.dC === dC) return lam._ev.ev;
+    if (lam._evSig === undefined) lam._evSig = lamSig(lam);
+    const key = lam._evSig + "#" + dT + "#" + dC;
+    let ev = EVAL_CACHE.get(key);
+    if (ev) { lam._ev = { dT, dC, ev }; return ev; }
+    const r0 = solve(lam, [0, 0, 0], [0, 0, 0], dT, dC), rx = solve(lam, [1, 0, 0], [0, 0, 0], 0, 0),
+          ry = solve(lam, [0, 1, 0], [0, 0, 0], 0, 0), rs = solve(lam, [0, 0, 1], [0, 0, 0], 0, 0);
+    const types = [], seen = new Map();
+    lam.plies.forEach((p, k) => {
+      for (const j of [0, 2]) {      // ply surfaces decide first failure (criteria are largest there)
+        const P = [r0, rx, ry, rs].map(r => r.plies[k]);
+        const v = new Float64Array(24);
+        for (let q = 0; q < 4; q++) for (let i = 0; i < 3; i++) { v[q * 6 + i] = P[q].stress_12[j][i]; v[q * 6 + 3 + i] = P[q].strain_12[j][i]; }
+        const kk = matId(p.mat) + ":" + Array.from(v, x => x.toPrecision(13)).join(",");
+        let ti = seen.get(kk);
+        if (ti === undefined) { ti = types.length; seen.set(kk, ti); types.push({ m: p.mat, v, plies: [] }); }
+        if (!types[ti].plies.includes(k + 1)) types[ti].plies.push(k + 1);
+      }
+    });
+    ev = { types, s0: types.map(t => t.v.subarray(0, 3)), e0: types.map(t => t.v.subarray(3, 6)) };
+    if (EVAL_CACHE.size > 5000) EVAL_CACHE.delete(EVAL_CACHE.keys().next().value);
+    EVAL_CACHE.set(key, ev); lam._ev = { dT, dC, ev };
+    return ev;
+  }
+  const S1 = new Float64Array(3), E1 = new Float64Array(3);
+  // first-failure load factor of a laminate under membrane loads (Nx, Ny, Nxy) with the residual held fixed
+  function membraneR(ev, Nx, Ny, Nxy, crit, f12 = -0.5, ha = 0) {
+    let R = Infinity;
+    for (let t = 0; t < ev.types.length; t++) {
+      const T = ev.types[t], v = T.v, m = T.m;
+      for (let i = 0; i < 3; i++) { S1[i] = Nx * v[6 + i] + Ny * v[12 + i] + Nxy * v[18 + i]; E1[i] = Nx * v[9 + i] + Ny * v[15 + i] + Nxy * v[21 + i]; }
+      const c = mconst(m, f12, ha);
+      const ratio = Math.max(Math.abs(S1[0]) / c.cap0[0], Math.abs(S1[1]) / c.cap0[1], Math.abs(S1[2]) / c.cap0[2]);
+      if (!(ratio > 0)) { if (fiMaxAt(CRIT_ID[crit], c, ev.s0[t], S1, ev.e0[t], E1, 0) >= 1) R = 0; continue; }
+      const Rk = fastStrengthRatio(crit, ev.s0[t], S1, ev.e0[t], E1, m, f12, ha, 1e4 / ratio);
+      if (Rk < R) R = Rk;
+    }
+    return R;
+  }
+
   function fastFirstPlyFailure(lam, load, crit, f12 = -0.5, ha = 0) {
     const r0 = solve(lam, [0, 0, 0], [0, 0, 0], load.dT || 0, load.dC || 0), r1 = solve(lam, load.N, load.M, 0, 0);
     let R = Infinity;
@@ -1039,18 +1229,27 @@
   function tubeBuckling(lam, geom, loads, x = 0, gammaTorsion = 0.67, mMax = 400, nMax = 80) {
     return bucklingFromStiffness(lam.A, lam.D, lam.h, geom, loads, x, gammaTorsion, mMax, nMax);
   }
+  const NCR_CACHE = new Map();
   function bucklingFromStiffness(A, D, h, geom, loads, x = 0, gammaTorsion = 0.67, mMax = 400, nMax = 80) {
     const R = tubeRadius(geom.OD, h), L = geom.L, a = inv(A);
-    let Ncr = Infinity, bm = 1, bn = 0;
-    for (let m = 1; m <= mMax; m++) {
-      const al = m * Math.PI / L, al2 = al * al, al4 = al2 * al2;
-      for (let n = 0; n <= nMax; n++) {
-        const be = n / R, be2 = be * be;
-        const Dw = D[0][0] * al4 + 2 * (D[0][1] + 2 * D[2][2]) * al2 * be2 + D[1][1] * be2 * be2;
-        const Am = a[1][1] * al4 + (2 * a[0][1] + a[2][2]) * al2 * be2 + a[0][0] * be2 * be2;
-        const N = (Dw + al4 / (R * R * Am)) / al2;
-        if (N < Ncr) { Ncr = N; bm = m; bn = n; }
+    // the Donnell search depends only on the wall's stiffness and the geometry, so it is cached
+    const ck = [A[0][0], A[0][1], A[1][1], A[2][2], D[0][0], D[0][1], D[1][1], D[2][2], h, geom.OD, L, mMax, nMax].join(",");
+    let hit = NCR_CACHE.get(ck), Ncr = Infinity, bm = 1, bn = 0;
+    if (hit) [Ncr, bm, bn] = hit;
+    else {
+      const D11 = D[0][0], D12x = 2 * (D[0][1] + 2 * D[2][2]), D22 = D[1][1], a22 = a[1][1], a12x = 2 * a[0][1] + a[2][2], a11 = a[0][0], R2 = R * R;
+      for (let m = 1; m <= mMax; m++) {
+        const al = m * Math.PI / L, al2 = al * al, al4 = al2 * al2;
+        for (let n = 0; n <= nMax; n++) {
+          const be = n / R, be2 = be * be;
+          const Dw = D11 * al4 + D12x * al2 * be2 + D22 * be2 * be2;
+          const Am = a22 * al4 + a12x * al2 * be2 + a11 * be2 * be2;
+          const N = (Dw + al4 / (R2 * Am)) / al2;
+          if (N < Ncr) { Ncr = N; bm = m; bn = n; }
+        }
       }
+      if (NCR_CACHE.size > 20000) NCR_CACHE.delete(NCR_CACHE.keys().next().value);
+      NCR_CACHE.set(ck, [Ncr, bm, bn]);
     }
     const tEq = Math.pow(D[0][0] * D[1][1] / (A[0][0] * A[1][1]), 0.25), phi = Math.sqrt(R / tEq) / 29.8;
     const gA = 1 - 0.901 * (1 - Math.exp(-phi)), gB = 1 - 0.731 * (1 - Math.exp(-phi));
@@ -1106,7 +1305,12 @@
     return plyMap(lam, geom, ext);
   }
   const plyMapMask = (pm, x, th) => pm.extents.map(e => plyCoversX(e, x, pm.geom.L) && plyCoversTh(e, th));
+  const MASK_LAM = new WeakMap();      // mask array -> its laminate (section masks are looked up many times)
   function plyMapLocal(pm, mask) {
+    const hit = MASK_LAM.get(mask); if (hit && hit.pm === pm) return hit.lam;
+    const lam = plyMapLocalByKey(pm, mask); MASK_LAM.set(mask, { pm, lam }); return lam;
+  }
+  function plyMapLocalByKey(pm, mask) {
     const key = mask.map(v => v ? 1 : 0).join("");
     if (!pm.cache.has(key)) { const pl = pm.lam.plies.filter((_, k) => mask[k]); pm.cache.set(key, pl.length ? laminate(pl) : null); }
     return pm.cache.get(key);
@@ -1139,7 +1343,9 @@
     return { x, theta: th, masks, h, R, k, a66, K: [[K0, K1], [K1, K2]], Am, qUnit };
   }
   function plyMapLoads(pm, loads, x, n = 72, sec) {
-    const s = sec || plyMapSection(pm, x, n), M = loads.V * (pm.geom.L - x);
+    let s = sec;
+    if (!s) { const sk = x + "|" + n; pm._sec = pm._sec || new Map(); s = pm._sec.get(sk); if (!s) { s = plyMapSection(pm, x, n); pm._sec.set(sk, s); } }
+    const M = loads.V * (pm.geom.L - x);
     const [[K0, K1], [, K2]] = s.K, det = K0 * K2 - K1 * K1;
     const e0 = (K2 * loads.P - K1 * M) / det, kap = (K0 * M - K1 * loads.P) / det;
     const Nx = s.theta.map((t, j) => s.k[j] * (e0 + kap * s.R[j] * Math.cos(t * Math.PI / 180)));
@@ -1156,53 +1362,38 @@
   // R at one point of a ply map, by superposition: the residual and the responses to unit Nx and Nxy are solved once
   // per local laminate (same arithmetic as fastFirstPlyFailure, which solves the laminate at every point)
   function plyMapPointR(pm, mask, a, b, dT, dC, st) {
-    const lam = plyMapLocal(pm, mask);
-    let u = pm.unit && pm.unit.get(lam);
-    if (!pm.unit) pm.unit = new Map();
-    if (!u || u.dT !== dT || u.dC !== dC) {
-      u = { dT, dC, r0: solve(lam, [0, 0, 0], [0, 0, 0], dT, dC), rx: solve(lam, [1, 0, 0], [0, 0, 0], 0, 0), rs: solve(lam, [0, 0, 1], [0, 0, 0], 0, 0) };
-      pm.unit.set(lam, u);
-    }
-    let R = Infinity;
-    const seen = new Map();
-    lam.plies.forEach((p, k) => {
-      const m = p.mat;
-      for (const j of [0, 2]) {
-        const s1 = add(scl(u.rx.plies[k].stress_12[j], a), scl(u.rs.plies[k].stress_12[j], b));
-        const e1 = add(scl(u.rx.plies[k].strain_12[j], a), scl(u.rs.plies[k].strain_12[j], b));
-        const s0 = u.r0.plies[k].stress_12[j], e0 = u.r0.plies[k].strain_12[j];
-        const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
-        const cap = ratio > 0 ? 1e4 / ratio : Infinity;
-        if (!isFinite(cap)) { if (failureIndex(st.criterion, s0, e0, m, EMPTY, st.f12, st.hashin_alpha) >= 1) R = 0; continue; }
-        const key = [s0, s1, e0, e1].map(v => v.map(x => x.toPrecision(13)).join(",")).join(";");
-        let mk = seen.get(m); if (!mk) { mk = new Map(); seen.set(m, mk); }
-        if (mk.has(key)) continue;
-        const Rk = fastStrengthRatio(st.criterion, s0, s1, e0, e1, m, st.f12, st.hashin_alpha, cap);
-        mk.set(key, Rk); R = Math.min(R, Rk);
-      }
-    });
-    return R;
+    return membraneR(laminateEvaluator(plyMapLocal(pm, mask), dT, dC), a, 0, b, st.criterion, st.f12, st.hashin_alpha);
   }
+  const STATION_CACHE = new Map();
+  let evNext = 1;
+  const evId = ev => ev.id || (ev.id = evNext++);
   function plyMapStrength(pm, loads, settings, dT = 0, dC = 0, nx = 37, n = 72, xs) {
     const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
     xs = xs || plyMapStations(pm, nx);
-    const R = [], points = [], memo = new Map();
+    const R = [], points = [];
     let crit = null;
+    const head = [pm.geom.OD, pm.geom.L, n, loads.T || 0, loads.P || 0, loads.V || 0, st.criterion, st.f12, st.hashin_alpha, dT, dC].join(",");
     for (const x of xs) {
-      const { theta, Nx, Nxy, section: s } = plyMapLoads(pm, loads, x, n), row = [];
-      for (let j = 0; j < n; j++) {
-        const mask = s.masks[j], a = Nx[j], b = Nxy[j], idx = []; mask.forEach((v, q) => { if (v) idx.push(q + 1); });
-        let Rf = Infinity;
-        if (a !== 0 || b !== 0) {
-          const key = mask.map(v => v ? 1 : 0).join("") + "|" + a.toPrecision(12) + "|" + b.toPrecision(12);
-          if (!memo.has(key)) memo.set(key, plyMapPointR(pm, mask, a, b, dT, dC, st));
-          Rf = memo.get(key);
-        }
-        const p = { x, theta: theta[j], Nx: a, Nxy: b, R: Rf, mode: "", plies: [], nPlies: idx.length, h: s.h[j], present: idx };
-        row.push(Rf); points.push(p);
-        if (!crit || Rf < crit.R) crit = p;
+      const { theta, Nx, Nxy, section: s } = plyMapLoads(pm, loads, x, n);
+      // a station's loads and R depend only on the walls around it, so a station whose walls did not change
+      // since an earlier map (e.g. away from a ply end being dragged) is reused
+      const evs = s.masks.map(mask => laminateEvaluator(plyMapLocal(pm, mask), dT, dC));
+      const key = head + "|" + x + "|" + evs.map(ev => evId(ev)).join(".");
+      let row = STATION_CACHE.get(key);
+      if (row) { STATION_CACHE.delete(key); STATION_CACHE.set(key, row); }   // keep recently used stations
+      else {
+        row = new Float64Array(n);
+        for (let j = 0; j < n; j++) row[j] = (Nx[j] !== 0 || Nxy[j] !== 0) ? membraneR(evs[j], Nx[j], 0, Nxy[j], st.criterion, st.f12, st.hashin_alpha) : Infinity;
+        if (STATION_CACHE.size > 20000) STATION_CACHE.delete(STATION_CACHE.keys().next().value);
+        STATION_CACHE.set(key, row);
       }
-      R.push(row);
+      for (let j = 0; j < n; j++) {
+        const mask = s.masks[j], idx = []; mask.forEach((v, q) => { if (v) idx.push(q + 1); });
+        const p = { x, theta: theta[j], Nx: Nx[j], Nxy: Nxy[j], R: row[j], mode: "", plies: [], nPlies: idx.length, h: s.h[j], present: idx };
+        points.push(p);
+        if (!crit || p.R < crit.R) crit = p;
+      }
+      R.push(Array.from(row));
     }
     // the critical point is confirmed with the standard solver for its mode and plies (as checkTube)
     if (crit && isFinite(crit.R)) {
@@ -1281,7 +1472,7 @@
       return { ply: k + 1, angle: p.angle, tag: p.tag || "A", x0: e.x0, x1, th0: md(e.th0), th1: full ? e.th1 : md(e.th1), full: e.x0 <= 0 && x1 >= L && full }; });
   }
 
-  const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeBuckling, tubeClamp, plyMap, plyMapFrom, plyMapMask, plyMapLocal, plyMapBreakpoints, plyMapSection, plyMapLoads, plyMapStations, plyMapStrength, plyMapPointR, plyMapStiffness, bucklingFromStiffness, plyMapBuckling, plyMapAreas, plyMapWeight, plyMapRegions, plyMapDropTable, plyCoversX, plyCoversTh, plyArc, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+  const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeBuckling, tubeClamp, plyMap, plyMapFrom, plyMapMask, plyMapLocal, plyMapBreakpoints, plyMapSection, plyMapLoads, plyMapStations, plyMapStrength, plyMapPointR, plyMapStiffness, bucklingFromStiffness, fastStrengthRatioRef, strengthRatioPointRef, strengthRatioPoint, laminateEvaluator, membraneR, laminateUnits, unitCombine, plyMapBuckling, plyMapAreas, plyMapWeight, plyMapRegions, plyMapDropTable, plyCoversX, plyCoversTh, plyArc, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
     arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex, governingMode,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,

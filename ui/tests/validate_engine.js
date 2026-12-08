@@ -226,6 +226,22 @@ async function stepChecks() {
   const a1 = CAD.thinWallSection(s1.wall.midline, 4.75), a2 = CAD.thinWallSection(s2.wall.midline, 4.75);
   for (const k of ["perimeter", "enclosed", "Iuu", "Iww", "J"]) close(a1[k], a2[k], 2e-3, 0, `step box ${k}`);
 }
+// the fast (allocation-free) strength ratios must equal the reference implementations exactly
+{
+  const mats = Object.values(LL.LIBRARY).slice(0, 12);
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  const DIS = [new Set(), new Set(["MT"]), new Set(["MT", "MC", "S"]), new Set(["FT"]), new Set(["FT", "FC"])];
+  for (const crit of LL.CRITERIA) for (let i = 0; i < 600; i++) {
+    const m = mats[i % mats.length];
+    const s0 = [rnd() * 0.3 * m.Xt, rnd() * 0.5 * m.Yt, rnd() * 0.3 * m.S], s1 = [rnd() * m.Xt, rnd() * m.Yt, rnd() * m.S];
+    if (i % 7 === 0) s1[1] = 0; if (i % 11 === 0) { s0[2] = 0; s1[2] = 0; }
+    const e0 = s0.map(v => v / m.E1), e1 = s1.map((v, k) => v / [m.E1, m.E2, m.G12][k]);
+    const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
+    same(LL.fastStrengthRatio(crit, s0, s1, e0, e1, m, -0.5, 0, 1e4 / ratio), LL.fastStrengthRatioRef(crit, s0, s1, e0, e1, m, -0.5, 0, 1e4 / ratio), `fast ratio ${crit} ${i}`);
+    const dis = DIS[i % DIS.length];
+    same(LL.strengthRatioPoint(crit, s0, s1, e0, e1, m, dis, -0.5, 0), LL.strengthRatioPointRef(crit, s0, s1, e0, e1, m, dis, -0.5, 0), `grid ratio ${crit} ${i}`);
+  }
+}
 stepChecks().catch(e => { fails++; console.log("FAIL step checks", e.message); }).finally(() => {
   console.log(`${checks} checks, ${fails} failures across ${ref.length} cases`);
   process.exit(fails ? 1 : 0);
