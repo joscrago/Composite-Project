@@ -163,6 +163,10 @@ addpath(fullfile(repo.WorkingFolder, "matlab")); cla_install
 
 From then on MATLAB pulls the latest version each time it starts and prints a line when something new arrived. `cla_update` updates on demand, `cla_app` opens the app from your copy, and `cla_install(Remove=true)` undoes the setup. Local edits inside the repository are never overwritten: the update is skipped and the files are listed. See [matlab/README.md](matlab/README.md).
 
+**Picking up work?** `WORKPLAN.md` lists the priorities, the open tasks with their context, and the rules that keep the
+engines in agreement. The design project (designs, notes, numbers and the report pipeline) is in
+`examples/design_project/README.md`.
+
 ## Ply drops on the flattened tube
 
 The **Ply drops on the flattened tube** tool (Tools tab, after the tube check) draws the tube as a flat rectangle,

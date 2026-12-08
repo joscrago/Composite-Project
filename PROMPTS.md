@@ -456,6 +456,28 @@ The rebuilt slider has:
 
 ---
 
+## Session 15 (2026-12-08): Speed, diagram sheets, and a handoff for delegation
+
+> I want to optimize the code to work quicker for us and the user ... add as much info you've collected into the Git. I would like to spread out the effort so we can work on high priority work
+
+**What was done:**
+- **Ply-drop diagram sheets:** one landscape drawing per design (`examples/design_project/report/sheets.py`).
+- **PR #13, speed only:**
+  - Ply-drop tool: about 2.2 s → 0.3 s for a full run and about 80 ms after a drag.
+  - Shell FE, 48 × 36: 5.3 s → 1.7 s.
+  - Results are identical: the fast routines are checked for exact equality against kept reference twins.
+- **Handoff:**
+  - `WORKPLAN.md`: priorities, tasks A–G with context.
+  - `examples/design_project/README.md`: the problem, final designs, method, history, how to reproduce.
+  - The report pipeline, with paths relative to the repo; `run_all.sh` reproduces all 5,038 numbers of the report exactly.
+  - The design-doc tabs exported to Markdown.
+
+**Pushback and lessons:**
+- Profiling first paid off. Most of the ply-map time was string keys and small arrays at every point, not the math. Most of the shell time was rebuilding identical element matrices and doing two laminate solves per element.
+- The repository is public, so the title-page IDs moved to an untracked `author.local.json`.
+
+---
+
 ## Session template
 
 **Goal:**

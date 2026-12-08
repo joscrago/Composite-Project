@@ -1,0 +1,173 @@
+{
+ "c30": {
+  "nominal": {
+   "R": 1.523,
+   "b": 1.519,
+   "w": "reversed hashin x=21.0 th=280"
+  },
+  "plies rotated +3 deg": {
+   "R": 1.28,
+   "b": 1.51,
+   "w": "reversed hashin x=21.0 th=285"
+  },
+  "plies rotated -3 deg": {
+   "R": 1.28,
+   "b": 1.51,
+   "w": "combined hashin x=21.0 th=75"
+  },
+  "plies rotated +5 deg": {
+   "R": 1.132,
+   "b": 1.496,
+   "w": "reversed hashin x=21.0 th=290"
+  },
+  "plies rotated -5 deg": {
+   "R": 1.132,
+   "b": 1.496,
+   "w": "combined hashin x=21.0 th=70"
+  },
+  "tip load turned 10 deg (pattern rotated)": {
+   "R": 1.523,
+   "b": 1.519,
+   "w": "reversed hashin x=21.0 th=280"
+  },
+  "tip load turned 20 deg": {
+   "R": 1.523,
+   "b": 1.519,
+   "w": "reversed hashin x=21.0 th=280"
+  },
+  "ply thickness -5%": {
+   "R": 1.449,
+   "b": 1.355,
+   "w": "combined hashin x=21.0 th=80"
+  },
+  "ply thickness +5%": {
+   "R": 1.596,
+   "b": 1.693,
+   "w": "combined hashin x=21.0 th=80"
+  },
+  "OD 7.9 in": {
+   "R": 1.488,
+   "b": 1.498,
+   "w": "combined hashin x=21.0 th=80"
+  },
+  "L 38 in": {
+   "R": 1.521,
+   "b": 1.469,
+   "w": "combined hashin x=21.0 th=75"
+  }
+ },
+ "c36": {
+  "nominal": {
+   "R": 1.512,
+   "b": 2.69,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  },
+  "plies rotated +3 deg": {
+   "R": 1.443,
+   "b": 2.68,
+   "w": "reversed tsai_hill x=0.0 th=305"
+  },
+  "plies rotated -3 deg": {
+   "R": 1.524,
+   "b": 2.68,
+   "w": "reversed tsai_hill x=0.0 th=235"
+  },
+  "plies rotated +5 deg": {
+   "R": 1.386,
+   "b": 2.663,
+   "w": "reversed tsai_hill x=0.0 th=315"
+  },
+  "plies rotated -5 deg": {
+   "R": 1.473,
+   "b": 2.663,
+   "w": "combined tsai_wu x=12.0 th=135"
+  },
+  "tip load turned 10 deg (pattern rotated)": {
+   "R": 1.512,
+   "b": 2.69,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  },
+  "tip load turned 20 deg": {
+   "R": 1.495,
+   "b": 2.69,
+   "w": "reversed tsai_hill x=12.0 th=240"
+  },
+  "ply thickness -5%": {
+   "R": 1.44,
+   "b": 2.401,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  },
+  "ply thickness +5%": {
+   "R": 1.583,
+   "b": 2.996,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  },
+  "OD 7.9 in": {
+   "R": 1.476,
+   "b": 2.65,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  },
+  "L 38 in": {
+   "R": 1.512,
+   "b": 2.593,
+   "w": "reversed tsai_hill x=12.0 th=270"
+  }
+ },
+ "bending": {
+  "nominal": {
+   "R": 1.904,
+   "b": 1.507,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "plies rotated +3 deg": {
+   "R": 1.952,
+   "b": 1.509,
+   "w": "bending max_strain x=0.0 th=190"
+  },
+  "plies rotated -3 deg": {
+   "R": 1.953,
+   "b": 1.509,
+   "w": "bending max_strain x=0.0 th=170"
+  },
+  "plies rotated +5 deg": {
+   "R": 2.029,
+   "b": 1.512,
+   "w": "bending max_strain x=6.0 th=195"
+  },
+  "plies rotated -5 deg": {
+   "R": 2.029,
+   "b": 1.512,
+   "w": "bending max_strain x=6.0 th=165"
+  },
+  "tip load turned 10 deg (pattern rotated)": {
+   "R": 1.902,
+   "b": 1.507,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "tip load turned 20 deg": {
+   "R": 1.894,
+   "b": 1.507,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "ply thickness -5%": {
+   "R": 1.812,
+   "b": 1.343,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "ply thickness +5%": {
+   "R": 1.996,
+   "b": 1.662,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "OD 7.9 in": {
+   "R": 1.856,
+   "b": 1.491,
+   "w": "bending max_strain x=0.0 th=180"
+  },
+  "L 38 in": {
+   "R": 1.804,
+   "b": 1.437,
+   "w": "bending max_strain x=0.0 th=180"
+  }
+ }
+}

@@ -1,0 +1,1724 @@
+{
+ "torsion": {
+  "title": "Torsion-only wall",
+  "family": "hashin",
+  "cases": [
+   "torsion",
+   "torsion_rev"
+  ],
+  "layers": [
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 11,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   }
+  ],
+  "layup": "[0@B/0@B/0@B/0@B/45@B/0@B/45@B/0/45@B/0/0]s"
+ },
+ "axial": {
+  "title": "Axial-only wall",
+  "family": "hashin",
+  "cases": [
+   "axial"
+  ],
+  "layers": [
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   }
+  ],
+  "layup": "[0/45@B/0@B]s"
+ },
+ "bending_u": {
+  "title": "Bending-only wall, no drops",
+  "family": "hashin",
+  "cases": [
+   "bending"
+  ],
+  "layers": [
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   }
+  ],
+  "layup": "[45@B/0@B/0@B/0@B/0/0/0/0@B/0/0]s"
+ },
+ "bending": {
+  "title": "Bending-only wall with drops",
+  "family": "hashin",
+  "cases": [
+   "bending"
+  ],
+  "layers": [
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "F",
+     24
+    ]
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "F",
+     15
+    ]
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "B",
+     6,
+     60
+    ]
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": 24.0,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": 15.0,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": 6.0,
+    "th0": 300.0,
+    "th1": 60.0,
+    "piece": "a"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": 6.0,
+    "th0": 120.0,
+    "th1": 240.0,
+    "piece": "b"
+   }
+  ],
+  "layup": "[45@B/0@B/0@B/0@B/0/0/0/0@B/0/0/0]s"
+ },
+ "c30_u": {
+  "title": "Combined, 30-ply wall, no drops",
+  "family": "hashin",
+  "cases": [
+   "torsion",
+   "torsion_rev",
+   "axial",
+   "bending",
+   "combined",
+   "reversed"
+  ],
+  "layers": [
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 11,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 12,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 13,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 14,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 15,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   }
+  ],
+  "layup": "[0@B/0@B/0@B/0@B/45@B/0/0/45@B/0/0/0/0/45@B/0/0]s"
+ },
+ "c30": {
+  "title": "Combined, 30-ply wall with drops",
+  "family": "hashin",
+  "cases": [
+   "torsion",
+   "torsion_rev",
+   "axial",
+   "bending",
+   "combined",
+   "reversed"
+  ],
+  "layers": [
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "F",
+     21
+    ]
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "B",
+     12,
+     45
+    ]
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 11,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 12,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 13,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 14,
+    "x1": 21.0,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 15,
+    "x1": 12.0,
+    "th0": 315.0,
+    "th1": 45.0,
+    "piece": "a"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 15,
+    "x1": 12.0,
+    "th0": 135.0,
+    "th1": 225.0,
+    "piece": "b"
+   }
+  ],
+  "layup": "[0@B/0@B/0@B/0@B/45@B/0/0/45@B/0/0/0/0/45@B/0/0/0]s"
+ },
+ "c36_u": {
+  "title": "Combined, 36-ply wall, no drops",
+  "family": "tsai",
+  "cases": [
+   "torsion",
+   "torsion_rev",
+   "axial",
+   "bending",
+   "combined",
+   "reversed"
+  ],
+  "layers": [
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 11,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 12,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 13,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 14,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 15,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 16,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 17,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 18,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   }
+  ],
+  "layup": "[0@B/0@B/0@B/0@B/45@B/0@B/45@B/45@B/0/0/45@B/0/0/0/0/45@B/0/0]s"
+ },
+ "c36": {
+  "title": "Combined, 36-ply wall with drops",
+  "family": "tsai",
+  "cases": [
+   "torsion",
+   "torsion_rev",
+   "axial",
+   "bending",
+   "combined",
+   "reversed"
+  ],
+  "layers": [
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    null
+   ],
+   [
+    45.0,
+    "C",
+    null
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "S",
+     12,
+     45
+    ]
+   ],
+   [
+    0.0,
+    "T",
+    [
+     "S",
+     12,
+     45
+    ]
+   ]
+  ],
+  "entries": [
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 1,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 2,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 3,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 4,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 5,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 6,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 7,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 8,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 9,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 10,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 11,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 12,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 13,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 14,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 15,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 45.0,
+    "tag": "B",
+    "x0": 0.0,
+    "layer": 16,
+    "x1": null,
+    "th0": 0.0,
+    "th1": 360.0,
+    "piece": ""
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 17,
+    "x1": 12.0,
+    "th0": 315.0,
+    "th1": 45.0,
+    "piece": "a"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 17,
+    "x1": null,
+    "th0": 45.0,
+    "th1": 135.0,
+    "piece": "b"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 17,
+    "x1": 12.0,
+    "th0": 135.0,
+    "th1": 225.0,
+    "piece": "c"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 17,
+    "x1": null,
+    "th0": 225.0,
+    "th1": 315.0,
+    "piece": "d"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 18,
+    "x1": 12.0,
+    "th0": 315.0,
+    "th1": 45.0,
+    "piece": "a"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 18,
+    "x1": null,
+    "th0": 45.0,
+    "th1": 135.0,
+    "piece": "b"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 18,
+    "x1": 12.0,
+    "th0": 135.0,
+    "th1": 225.0,
+    "piece": "c"
+   },
+   {
+    "angle": 0.0,
+    "tag": "A",
+    "x0": 0.0,
+    "layer": 18,
+    "x1": null,
+    "th0": 225.0,
+    "th1": 315.0,
+    "piece": "d"
+   }
+  ],
+  "layup": "[0@B/0@B/0@B/0@B/45@B/0@B/45@B/45@B/0/0/45@B/0/0/0/0/45@B/0/0/0/0/0/0/0/0]s"
+ }
+}
