@@ -5,7 +5,10 @@ Criteria (plane stress, material axes):
     max_strain  - non-interactive on mechanical strain, mode = governing component
     tsai_hill   - interactive (Azzi-Tsai-Hill, tension/compression strengths by sign)
     tsai_wu     - interactive, F12 = f12* sqrt(F11 F22) (default f12* = -0.5)
-    hashin      - mode-based (Hashin 1980 / Hashin-Rotem fiber mode by default)
+    hashin      - mode-based (Hashin 1980 / Hashin-Rotem fiber mode by default). Woven fabric plies use the
+                  fabric form of Matzenmiller, Lubliner and Taylor (1995; LS-DYNA MAT_058 with FS = -1):
+                  warp and fill are both fiber-dominated, so each direction gets the same check,
+                  tension (s/Xt)^2 + (t12/S)^2 and compression (s/Xc)^2 (warp: s1, Xt, Xc; fill: s2, Yt, Yc).
 
 Failure modes:
     FT fiber tension | FC fiber compression | MT matrix tension
@@ -157,6 +160,14 @@ def mode_indices(criterion: str, s: np.ndarray, e: np.ndarray, mat: Lamina,
         F66 = 1 / mat.S**2
         F12 = f12 * np.sqrt(F11 * F22)
         return {"ALL": F1 * s1 + F2 * s2 + F11 * s1**2 + F22 * s2**2 + F66 * t**2 + 2 * F12 * s1 * s2}
+    if criterion == "hashin" and mat.is_fabric:
+        sh = (t / mat.S) ** 2
+        return {
+            "FT": np.where(s1 >= 0, (s1 / mat.Xt) ** 2 + sh, z),
+            "FC": np.where(s1 < 0, (s1 / mat.Xc) ** 2, z),
+            "MT": np.where(s2 >= 0, (s2 / mat.Yt) ** 2 + sh, z),
+            "MC": np.where(s2 < 0, (s2 / mat.Yc) ** 2, z),
+        }
     if criterion == "hashin":
         ST = mat.S_transverse
         mc = (s2 / (2 * ST)) ** 2 + ((mat.Yc / (2 * ST)) ** 2 - 1) * s2 / mat.Yc + (t / mat.S) ** 2

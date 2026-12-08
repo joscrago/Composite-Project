@@ -111,9 +111,88 @@ def _materials(args) -> int:
     return 0
 
 
+CASES = {"torsion": (1, 0, 0), "axial": (0, 1, 0), "bending": (0, 0, 1), "combined": (1, 1, 1), "reversed": (-1, 1, 1)}
+
+
+def _plymap(args) -> int:
+    from .plymap import buckling, drop_table, load_spec, regions, stiffness, strength_map, weight
+    from .tube import TubeLoads
+    spec_units = None
+    with open(args.spec) as fh:
+        spec = json.load(fh)
+    units = (args.units or spec.get("units") or "SI").upper()
+    pm, spec = load_spec(args.spec, units)
+    u = Units(units)
+    lf, lu = u.length
+    ff, _ = u.B_unit
+    mf_, mu_ = u.D_unit
+    nf, nu = u.force_res
+    ld = spec.get("loads", {})
+    T = (args.T if args.T is not None else ld.get("T", 0.0)) / mf_
+    P = (args.P if args.P is not None else ld.get("P", 0.0)) / ff
+    V = (args.V if args.V is not None else ld.get("V", 0.0)) / ff
+    dT = u.to_internal_dtemp(float(args.dT if args.dT is not None else spec.get("dT", 0.0)))
+    st = Settings(criterion=args.criterion or spec.get("criterion", "hashin"))
+    cases = list(CASES) if args.case == "all" else [args.case]
+    print(f"Ply map {spec.get('name', args.spec)}: OD {pm.geom.OD * lf:g} {lu}, L {pm.geom.L * lf:g} {lu}; "
+          f"stack {pm.lam.notation}, {len(pm.lam.plies)} ply pieces (pieces of one layer do not overlap)")
+    mass = weight(pm)
+    print(f"Weight {mass / 453.59237:.3f} lb ({mass / 1000:.4g} kg); criterion {st.criterion}, dT = {args.dT if args.dT is not None else spec.get('dT', 0)}")
+    print("\nDrop table (plies that do not cover the whole tube):")
+    rows = [r for r in drop_table(pm) if not r["full"]]
+    if not rows:
+        print("  none: every ply covers the whole tube")
+    for r in rows:
+        print(f"  ply {r['ply']:3d}  {r['angle']:+5.0f} {r['tag']}  x {r['x0'] * lf:7.3f} to {r['x1'] * lf:7.3f} {lu}   "
+              f"theta {r['th0']:5.0f} to {r['th1']:5.0f} deg")
+    print("\nRegions (distinct local laminates):")
+    for g in regions(pm):
+        print(f"  {g['n']:3d} plies, h {g['h'] * lf:.4f} {lu}, {100 * g['fraction']:5.1f} % of the surface, "
+              f"x {g['x_range'][0] * lf:.2f} to {g['x_range'][1] * lf:.2f} {lu}")
+    grids = []
+    for name in cases:
+        a, b, c = CASES[name]
+        loads = TubeLoads(T=a * T, P=b * P, V=c * V)
+        if loads.T == 0 and loads.P == 0 and loads.V == 0:
+            continue
+        m = strength_map(pm, loads, st, dT=dT, nx=args.nx, n=args.n, case=name)
+        k = m.critical
+        s = stiffness(pm, loads, args.n)
+        bk = buckling(pm, loads, args.n)
+        print(f"\n[{name}] lowest R = {k.R:.4g} at x = {k.x * lf:.3f} {lu}, theta = {k.theta:g} deg, {k.mode} in plies "
+              f"{k.plies} ({k.n_plies}-ply local wall); Nx {k.Nx * nf:.6g}, Nxy {k.Nxy * nf:.6g} {nu}")
+        print(f"  buckling load factor, weakest local wall: {bk.load_factor:.4g} (side shear) / {bk.load_factor_bottom:.4g} "
+              f"(torsion only), at x = {bk.x * lf:.3f} {lu} ({bk.plies} plies)")
+        print(f"  buckling load factor, wall averaged around the tube: {bk.smeared:.4g} / {bk.smeared_bottom:.4g}, "
+              f"at x = {bk.smeared_x * lf:.3f} {lu}")
+        print(f"  tip deflection {s.tip_deflection * lf:.5g} {lu} (bending {s.tip_deflection_bending * lf:.5g}), "
+              f"twist {s.tip_twist_deg:.4g} deg, stretch {s.stretch * lf:.4g} {lu}")
+        grids.append(m)
+    if args.csv:
+        with open(args.csv, "w") as fh:
+            fh.write(f"case,x_{lu},theta_deg,Nx,Nxy,R,mode,plies_present,critical_plies\n")
+            for m in grids:
+                for p in m.points:
+                    fh.write(f"{m.case},{p.x * lf:.6g},{p.theta:g},{p.Nx * nf:.6g},{p.Nxy * nf:.6g},{p.R:.6g},{p.mode},"
+                             f"{p.n_plies},{' '.join(map(str, p.plies))}\n")
+        print(f"\nWrote {args.csv}")
+    return 0
+
+
 def _parse(args) -> int:
     a = parse_layup(args.layup)
-    f = laminate_family(a)
+    fabric = None
+    if args.material or args.mat:
+        tagged = {}
+        for spec in (args.mat or []):
+            if "=" not in spec:
+                print(f"error: --mat expects TAG=MATERIAL, got {spec!r}", file=sys.stderr)
+                return 2
+            k, v = spec.split("=", 1)
+            tagged[k.strip().upper()] = v.strip()
+        lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"), materials=tagged)
+        fabric = [p.material.is_fabric for p in lam.plies]
+    f = laminate_family(a, fabric)
     print(f"{args.layup}  ->  [{format_layup(a)}]   ({len(a)} plies, ply 1 = top)")
     print(f"shorthand: {compact_notation(a)}")
     print(f"family 0/±45/90: {f['0']:.1f} / {f['45']:.1f} / {f['90']:.1f} %" + (f"   other angles {f['other']:.1f} %" if f["other"] else ""))
@@ -234,7 +313,14 @@ def _tube(args) -> int:
     if not args.layup:
         print("error: give the wall layup, or use --lightest", file=sys.stderr)
         return 2
-    lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"))
+    tagged = {}
+    for spec in (args.mat or []):
+        if "=" not in spec:
+            print(f"error: --mat expects TAG=MATERIAL, got {spec!r}", file=sys.stderr)
+            return 2
+        k, v = spec.split("=", 1)
+        tagged[k.strip().upper()] = v.strip()
+    lam = Laminate.from_notation(args.layup, get_material(args.material or "T300/5208"), materials=tagged)
     r = check_tube(lam, geom, loads, st, x=args.x / lf, n=args.stations, dT=dT)
     c = r.critical
     print(f"Tube OD {args.OD:g} {lu}, L {args.L:g} {lu}; wall {lam.notation}: {len(lam.plies)} plies, h = {lam.h * lf:.5g} {lu}, "
@@ -249,7 +335,21 @@ def _tube(args) -> int:
         if i % step == 0 or s_ is c:
             print(f"{s_.theta:7.2f} {s_.Nx * nf:16.6g} {s_.Nxy * nf:16.6g} {s_.R:9.4g}  {s_.mode}{'   <- critical' if s_ is c else ''}")
     print(f"\nCritical: theta = {c.theta:g} deg, R = {c.R:.4g} (margin {c.R - 1:+.4g}), {c.mode} in plies {c.plies}")
-    print("Shell buckling is not included.")
+    b, cl = r.buckling, r.clamp
+    print(f"\nBuckling at x = {args.x:g} {lu} (hand method: Donnell axial, NASA SP-8007 knockdowns and torsion formula)")
+    print(f"  axial Ncr {b.Ncr * nf:.6g} {nu} (m = {b.m}, n = {b.n}, half-wave {b.half_wave * lf:.4g} {lu}); "
+          f"phi {b.phi:.4f}, gamma axial {b.gamma_axial:.4f}, bending {b.gamma_bending:.4f}")
+    print(f"  torsion T_cr {b.T_cr * mf_:.6g} {mu_}, gamma {b.gamma_torsion:g}: Nxy_cr {b.Nxy_cr * nf:.6g} {nu} "
+          f"(Batdorf Z = {b.Z:.0f})")
+    print(f"  compression {b.Nc_net * nf:.6g} {nu}: Rc = {b.Rc:.4f}; shear {b.Ns_side * nf:.6g} {nu} (side): "
+          f"Rs = {b.Rs_side:.4f}; {b.Ns_bottom * nf:.6g} {nu} (torsion only): Rs = {b.Rs_bottom:.4f}")
+    print(f"  load factor to buckling (Rc + Rs^2 = 1): {b.load_factor:.4g} with the side shear, "
+          f"{b.load_factor_bottom:.4g} with torsion-only shear")
+    tu = "psi" if lu == "in" else "MPa"
+    ts = 1 / 0.006894757293168361 if lu == "in" else 1.0
+    print(f"Rigid-clamp edge at the root: w = {cl.w_inf * lf:.4g} {lu} at theta = {cl.theta:g} deg, decay length "
+          f"{cl.decay_length * lf:.4g} {lu}; Qx(0) = {cl.Qx0 * nf:.4g} {nu}, peak tau_xz = {cl.tau_factor:.3f} Qx/h = "
+          f"{cl.tau_max * ts:.4g} {tu} (ply {cl.ply}), R = {cl.R:.3g} against S13 = S12")
     return 0
 
 
@@ -383,6 +483,8 @@ def main(argv=None) -> int:
 
     q = sub.add_parser("parse", help="expand a stacking-sequence string; print its shorthand and family")
     q.add_argument("layup")
+    q.add_argument("-m", "--material", help="default ply material (woven plies count half to θ and half to θ + 90)")
+    q.add_argument("--mat", action="append", metavar="TAG=MATERIAL", help="material for plies tagged @TAG")
     q.set_defaults(func=_parse)
 
     mi = sub.add_parser("micro", help="lamina E1, E2, G12, nu12 from fiber and matrix properties")
@@ -428,6 +530,8 @@ def main(argv=None) -> int:
     tb = sub.add_parser("tube", help="thin-walled cantilever tube under torque, axial load and a tip load")
     tb.add_argument("layup", nargs="?", help="wall laminate (ply 1 = outer surface); omit with --lightest")
     tb.add_argument("-m", "--material")
+    tb.add_argument("--mat", action="append", metavar="TAG=MATERIAL",
+                    help="material for plies tagged @TAG in the layup, e.g. --mat C=\"as4 cloth\" (repeatable)")
     tb.add_argument("--OD", type=float, required=True, help="outer diameter (mm or in)")
     tb.add_argument("--L", type=float, required=True, help="length, root to tip")
     tb.add_argument("--T", type=float, help="torque (N·mm or in·lbf)")
@@ -443,6 +547,19 @@ def main(argv=None) -> int:
     tb.add_argument("--rule10", action="store_true")
     tb.add_argument("--max-plies", dest="max_plies", type=int, default=60)
     tb.set_defaults(func=_tube)
+
+    pmp = sub.add_parser("plymap", help="tube with ply drops: strength map per load case, drop table, weight")
+    pmp.add_argument("spec", help="JSON: layup, material, materials, OD, L, units, loads {T, P, V}, dT, "
+                                  "plies [{ply, x0, x1, th0, th1}] (extents of dropped plies; mirror plies follow)")
+    pmp.add_argument("--case", choices=list(CASES) + ["all"], default="all")
+    pmp.add_argument("--T", type=float); pmp.add_argument("--P", type=float); pmp.add_argument("--V", type=float)
+    pmp.add_argument("--dT", type=float, help="service minus stress-free temperature")
+    pmp.add_argument("-c", "--criterion", choices=CRITERIA)
+    pmp.add_argument("--nx", type=int, default=37, help="stations along the length (plus each side of every drop)")
+    pmp.add_argument("--n", type=int, default=72, help="points around the circumference")
+    pmp.add_argument("--units", choices=("SI", "US"))
+    pmp.add_argument("--csv", help="write the R map of every case")
+    pmp.set_defaults(func=_plymap)
 
     sc = sub.add_parser("section", help="cut an STL part into cross-sections; section properties and wall checks")
     sc.add_argument("file", help="STL, STEP or IGES file exported from NX, SolidWorks, CATIA, Creo, ... "

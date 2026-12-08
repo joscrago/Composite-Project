@@ -1,0 +1,49 @@
+{
+ "name": "Bending-only wall with drops",
+ "units": "US",
+ "layup": "[45@B/0@B/0@B/0@B/0/0/0/0@B/0/0/0]s",
+ "material": "AS4/3501-6 tape (AE project)",
+ "materials": {
+  "B": "AS4/3501-6 cloth (AE project)"
+ },
+ "OD": 8,
+ "L": 36,
+ "loads": {
+  "T": 275000.0,
+  "P": 65000.0,
+  "V": 8000.0
+ },
+ "dT": -280.0,
+ "criterion": "hashin",
+ "mirror": true,
+ "plies": [
+  {
+   "ply": 7,
+   "x0": 0,
+   "x1": 24.0,
+   "th0": 0.0,
+   "th1": 360.0
+  },
+  {
+   "ply": 9,
+   "x0": 0,
+   "x1": 15.0,
+   "th0": 0.0,
+   "th1": 360.0
+  },
+  {
+   "ply": 10,
+   "x0": 0,
+   "x1": 6.0,
+   "th0": 300.0,
+   "th1": 60.0
+  },
+  {
+   "ply": 11,
+   "x0": 0,
+   "x1": 6.0,
+   "th0": 120.0,
+   "th1": 240.0
+  }
+ ]
+}

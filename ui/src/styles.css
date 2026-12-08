@@ -565,3 +565,16 @@ tr.muted td { color: var(--ink-3); }
   .splash { transition: none; }
 }
 @media print { .splash { display: none !important; } .cla-changed { animation: none !important; box-shadow: none !important; } }
+
+/* ply drops on the unrolled tube */
+.pm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 10px; }
+.pm-fig { margin: 0; }
+.pm-fig svg { display: block; width: 100%; height: auto; touch-action: none; user-select: none; }
+.pm-plies { max-height: 460px; overflow: auto; }
+.pm-plies td, .pm-plies th { padding: 3px 6px; }
+.pm-num { width: 4.6em; padding: 2px 4px; font: inherit; font-variant-numeric: tabular-nums; }
+.pm-plies tr.pm-dropped td.l { font-weight: 600; }
+.pm-plies tr.sel { background: var(--field-off); }
+.pm-acts { white-space: nowrap; }
+.pm-sw-hatch { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--ink-3) 3px 4px); }
+.badge.warn { border-color: var(--critical); color: var(--critical); }

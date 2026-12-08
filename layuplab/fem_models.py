@@ -57,6 +57,22 @@ def pcomp_card(pid: int, mid: int, angles, t: float, z0=None) -> str:
     return card("PCOMP", *fields)
 
 
+def laminate_cards(layup: str, material, materials: dict | None = None, units: str = "US"):
+    """MAT8 cards (one per distinct ply material, MID 1, 2, ...) and PCOMP 1 for a stacking sequence that may
+    mix materials with tags ('45@B'). Ply 1 of the notation is the first PCOMP ply. Returns (cards, h)."""
+    from .clt import Laminate
+    lam = Laminate.from_notation(layup, material, materials=materials)
+    mats, fields, h = [], [1, None, None, None, None, None, None, None], 0.0
+    for p in lam.plies:
+        if p.material not in mats:
+            mats.append(p.material)
+        t = p.thickness / INCH if units.upper() == "US" else p.thickness
+        h += t
+        fields += [mats.index(p.material) + 1, t, float(p.angle), "YES"]
+    cards = [mat8_card(i + 1, m, units) for i, m in enumerate(mats)] + [card("PCOMP", *fields)]
+    return "\n".join(cards), h
+
+
 def ply_thickness(material, units: str = "US") -> float:
     m = get_material(material)
     return m.t_ply / INCH if units.upper() == "US" else m.t_ply
@@ -118,14 +134,13 @@ def plate_bdf(a: float, b: float, nx: int, ny: int, *, props: str, pid: int = 1,
 def tube_bdf(OD: float = 8.0, L: float = 36.0, layup: str = "[(0/±45/90)_2/(0/±45)_2/0_4]s",
              material: str = "AS4/3501-6 tape (AE project)", n_circ: int = 36, n_len: int = 24,
              T: float = 275000.0, P: float = 65000.0, V: float = 8000.0, dT: float | None = None,
-             angled: tuple | None = None, units: str = "US", tip: str = "RBE2") -> str:
+             angled: tuple | None = None, units: str = "US", tip: str = "RBE2", materials: dict | None = None) -> str:
     """The design-project cantilever tube as a shell model: axis along +x, root (x = 0) clamped, tip loads on
     an RBE2 (or RBE3) spider to a centre grid. V acts downward (-z); T is right-handed about +x at the tip.
     angled = (F, nx, ny, nz) adds a point force of magnitude F along (nx, ny, nz) at the tip centre in a second
-    subcase."""
-    t = ply_thickness(material, units)
-    angles = parse_layup(layup)
-    h = t * len(angles)
+    subcase. materials = {"B": "AS4/3501-6 cloth (AE project)"} assigns tagged plies ('45@B') their own material
+    and thickness (one MAT8 per material)."""
+    props, h = laminate_cards(layup, material, materials, units)
     R = OD / 2.0 - h / 2.0
     out = ["SOL 101", "CEND", "TITLE = Design-project tube, laminated shell model", "SPC = 1"]
     if dT:
@@ -133,7 +148,7 @@ def tube_bdf(OD: float = 8.0, L: float = 36.0, layup: str = "[(0/±45/90)_2/(0/�
     out += ["SUBCASE 1", "  LABEL = Torque, axial load and tip load", "  LOAD = 100"]
     if angled:
         out += ["SUBCASE 2", "  LABEL = Angled tip force", "  LOAD = 200"]
-    out += ["BEGIN BULK", mat8_card(1, material, units), pcomp_card(1, 1, angles, t)]
+    out += ["BEGIN BULK", props]
     gid = lambda i, j: 1 + (i % n_circ) + j * n_circ
     for j in range(n_len + 1):
         x = L * j / n_len

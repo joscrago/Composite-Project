@@ -37,7 +37,9 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] NASTRAN/PATRAN-style .f06 output for a laminate and for every tube station (v0.5)
 - [ ] Hand-calculation document for the design project (Claude doc)
 - [ ] Settle the design criterion with residual stress (90° plies crack under the 350 °F cure residual alone with max strain)
-- [ ] Shell buckling (torsion, axial, bending) with the knockdown factors used in class
+- [x] Shell buckling of the tube (Donnell axial, NASA SP-8007 knockdowns and torsion formula, interaction R_c + R_s² = 1); confirm the knockdowns against the class's method
+- [x] Rigid-clamp root edge: edge shear Qx(0) and the interlaminar shear it drives
+- [x] Tape and cloth plies in the tube tool, the tube command (`--mat`) and the shell tube model (one MAT8 per material)
 - [ ] Region sizing and ply drops along the length; minimum gauge and drop rules from class
 - [ ] Multi-region laminate table (HW7 style): guide laminate, ply drops between regions, family targets with tolerances, border checks
 - [ ] Mass and margin summary for the write-up

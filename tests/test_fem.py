@@ -300,6 +300,24 @@ def test_mechanism_is_reported():
         run(txt)
 
 
+def test_mixed_tape_and_cloth_tube_model():
+    """A tagged layup writes one MAT8 per material and each ply's own thickness; the shell model still matches beam
+    theory away from the root."""
+    lay, mats = "[45@C/0/0@C/0_2/0@C/0/0@C/45_3@C/0@C/45_2@C]s", {"C": "AS4/3501-6 cloth (AE project)"}
+    text = tube_bdf(layup=lay, materials=mats, n_circ=36, n_len=24)
+    model = bdf.read_bdf(text)
+    assert len(model.mat8) == 2
+    p = model.pcomps[1]
+    lam = Laminate.from_notation(lay, AS4, materials=mats)
+    assert sum(pl[1] for pl in p.plies) == pytest.approx(lam.h / INCH)
+    r = fem.solve(model, criterion="hashin")
+    sc, fm = r.subcases[0], r.fm
+    tr = check_tube(lam, TubeGeometry(8 * INCH, 36 * INCH), TubeLoads(T=275000 * LBF * INCH, P=65000 * LBF, V=8000 * LBF))
+    tip = sc.disp_basic[fm.gindex[100000]]
+    assert -tip[2] == pytest.approx(tr.tip_deflection / INCH, rel=0.015)
+    assert math.degrees(tip[3]) == pytest.approx(tr.tip_twist_deg, rel=0.015)
+
+
 def test_descending_thru_is_rejected():
     deck = "BEGIN BULK\nGRID,1,,0.,0.,0.\nSPC1,1,123456,10,THRU,5\nENDDATA\n"
     m = bdf.read_bdf(deck)
