@@ -226,7 +226,7 @@ a { color: var(--accent); }
 .md-group h3 { font-family: var(--cond); font-size: 13.5px; font-weight: 500; margin: 0 0 5px; padding-bottom: 3px; border-bottom: 1px solid var(--rule-2); }
 .md-group p { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); }
 .mat-dialog .field input, .mat-dialog .field select { width: 100%; height: 28px; border: 1px solid var(--rule); border-radius: var(--radius-s); padding: 0 7px; background: var(--field); }
-.mat-dialog .field input.bad { border-color: var(--critical); background: var(--critical-wash); }
+.field input.bad, .mat-dialog .field input.bad { border-color: var(--critical); background: var(--critical-wash); }
 .md-error { color: var(--critical); font-size: 13px; min-height: 18px; margin: 8px 0 0; }
 .md-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 18px 12px; border-top: 1px solid var(--rule-2); background: var(--panel); }
 .md-left, .md-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -880,6 +880,7 @@ tr.muted td { color: var(--ink-3); }
       if (v !== null && v !== undefined && v !== "") m[k] = v;
     }
     for (const r of REQUIRED) if (!(isFinite(m[r]) && (r === "nu12" ? m[r] >= 0 : m[r] > 0))) throw new Error(`Material is missing ${r}`);
+    if (!(1 - m.nu12 * m.nu12 * m.E2 / m.E1 > 0)) throw new Error("Invalid elastic constants: 1 - ν₁₂·ν₂₁ must be positive");
     m.name = m.name || m.key || "custom material";
     m.key = m.key || m.name;
     if (!(m.t_ply > 0)) m.t_ply = 0.125;
@@ -943,9 +944,20 @@ tr.muted td { color: var(--ink-3); }
         this.i++;
         const m = /^\d+/.exec(this.s.slice(this.i));
         if (!m) throw new LayupError(`Expected a repeat count after '_' at position ${this.i + 1}`);
-        this.i += m[0].length; return parseInt(m[0], 10);
+        this.i += m[0].length;
+        const n = parseInt(m[0], 10);
+        if (n < 1) throw new LayupError("Repeat count must be at least 1");
+        return n;
       }
-      if (allowBare) { const m = /^\d+/.exec(this.s.slice(this.i)); if (m) { this.i += m[0].length; return parseInt(m[0], 10); } }
+      if (allowBare) {
+        const m = /^\d+/.exec(this.s.slice(this.i));
+        if (m) {
+          this.i += m[0].length;
+          const n = parseInt(m[0], 10);
+          if (n < 1) throw new LayupError("Repeat count must be at least 1");
+          return n;
+        }
+      }
       return 1;
     }
     bar() {
@@ -963,7 +975,10 @@ tr.muted td { color: var(--ink-3); }
     seq() { let out = this.item(); while (this.peek() === "/" || this.peek() === ",") { this.i++; out = out.concat(this.item()); } return out; }
     item() {
       const mult = /^(\d+)\(/.exec(this.s.slice(this.i));     // leading multiplier: 2(45/0/-45)
-      if (mult) this.i += mult[1].length;
+      if (mult) {
+        if (parseInt(mult[1], 10) < 1) throw new LayupError("Group multiplier must be at least 1");
+        this.i += mult[1].length;
+      }
       if (this.peek() === "(") {
         this.i++; let inner = this.seq(); this.eat(")"); const n = this.count(true) * (mult ? parseInt(mult[1], 10) : 1); const t = this.tag();
         if (inner.some(p => p[1])) throw new LayupError("A mid-plane (bar) ply cannot be inside a repeated group");
@@ -1006,6 +1021,7 @@ tr.muted td { color: var(--ink-3); }
     const m = /^_?(\d*)((?:[oO]_?)?[sS]?)(\d*)([tT]?)$/.exec(rest);
     if (!m || (/^[oO]/.test(m[2]) && !/[sS]$/.test(m[2]))) throw new LayupError(`Could not read the suffix '${rest}'`);
     const nb = m[1] ? parseInt(m[1], 10) : 1, sym = !!m[2], na = m[3] ? parseInt(m[3], 10) : 1;
+    if ((m[1] && nb < 1) || (m[3] && na < 1)) throw new LayupError("Repeat count must be at least 1");
     if (/^[oO]/.test(m[2])) {          // odd symmetric: the last ply listed is the mid-plane ply
       if (plies.slice(0, -1).some(q => q[1])) throw new LayupError("Use either 'os' or a barred mid-plane ply, not both");
       plies = plies.slice(0, -1).concat([[plies[plies.length - 1][0], true, plies[plies.length - 1][2]]]);
@@ -1904,7 +1920,12 @@ tr.muted td { color: var(--ink-3); }
       const out = []; let k = i; const n = this.fields.length;
       while (k <= n) {
         const s = this.raw(k).toUpperCase();
-        if (s === "THRU") { const a = out[out.length - 1], b = this.int(k + 1); for (let g = a + 1; g <= b; g++) out.push(g); k += 2; continue; }
+        if (s === "THRU") {
+          if (!out.length) throw new FEMError(`${this.name} (line ${this.line}): 'THRU' has no starting ID`);
+          const a = out[out.length - 1], b = this.int(k + 1);
+          if (b === null || b < a) throw new FEMError(`${this.name} (line ${this.line}): invalid range ${a} THRU ${b}`);
+          for (let g = a + 1; g <= b; g++) out.push(g); k += 2; continue;
+        }
         if (s && isInt(s)) out.push(parseInt(s, 10)); else if (s) break;
         k++;
       }
@@ -2019,7 +2040,12 @@ tr.muted td { color: var(--ink-3); }
       m.pointLoads.push({ sid: c.int(1), kind: n[0], gid: c.int(2), cid: 0, scale: c.real(3, 0), vec: [0, 0, 0], g12: [c.int(4), c.int(5), c.int(6), c.int(7)] });
     } else if (n === "PLOAD4") {
       const sid = c.int(1), eid = c.int(2), p1 = c.real(3, 0), ps = [0, 1, 2, 3].map(k => c.real(3 + k, p1));
-      const eids = c.str(7) === "THRU" ? Array.from({ length: c.int(8) - eid + 1 }, (_, k) => eid + k) : [eid];
+      let eids = [eid];
+      if (c.str(7) === "THRU") {
+        const e2 = c.int(8);
+        if (e2 === null || e2 < eid) throw new FEMError(`PLOAD4 (line ${c.line}): invalid range ${eid} THRU ${e2}`);
+        eids = Array.from({ length: e2 - eid + 1 }, (_, k) => eid + k);
+      }
       const nv = [c.real(10, 0), c.real(11, 0), c.real(12, 0)];
       m.pressures.push({ sid, eids, p: ps, cid: c.int(9, 0), n: nv.some(v => v) ? nv : null });
     } else if (n === "PLOAD2") { const p = c.real(2, 0); m.pressures.push({ sid: c.int(1), eids: c.intsFrom(3), p: [p, p, p, p], cid: 0, n: null }); }
@@ -2038,7 +2064,12 @@ tr.muted td { color: var(--ink-3); }
       const gms = [];
       for (let k = 4; k <= c.fields.length; k++) {
         const s = c.raw(k); if (!s) continue;
-        if (s.toUpperCase() === "THRU") { const b = c.int(k + 1); for (let g = gms[gms.length - 1] + 1; g < b; g++) gms.push(g); }
+        if (s.toUpperCase() === "THRU") {
+          if (!gms.length) throw new FEMError(`RBE2 (line ${c.line}): 'THRU' has no starting grid`);
+          const b = this.int(k + 1);
+          if (b === null || b < gms[gms.length - 1]) throw new FEMError(`RBE2 (line ${c.line}): invalid range ${gms[gms.length - 1]} THRU ${b}`);
+          for (let g = gms[gms.length - 1] + 1; g < b; g++) gms.push(g);
+        }
         else if (isInt(s)) gms.push(parseInt(s, 10)); else break;
       }
       m.rbe2.push({ eid: c.int(1), gn: c.int(2), cm: comps(c.raw(3)), gms });
@@ -3250,14 +3281,19 @@ tr.muted td { color: var(--ink-3); }
   function wallFromLoops(loops2d, mode = "auto", n = 180) {
     const loops = loops2d.slice().sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
     if (!loops.length) throw new Error("The cutting plane does not intersect the part");
-    if (mode === "auto") mode = loops.length >= 2 && Math.abs(polygonArea(loops[1])) > 0 ? "solid" : "surface";
+    const autoMode = mode === "auto";
+    if (autoMode) mode = loops.length >= 2 && Math.abs(polygonArea(loops[1])) > 0 ? "solid" : "surface";
     const ccw = p => (polygonArea(p) > 0 ? p : p.slice().reverse());
     const outer = ccw(loops[0]);
-    if (mode === "surface") return { mode, midline: resample(outer, n), thickness: null, outer, inner: null };
+    if (mode === "surface") {
+      const warning = autoMode ? "Single loop treated as a closed thin-walled mid-line; solid open sections (e.g. C-channels or I-beams) are not valid for closed-cell torsion." : null;
+      return { mode, midline: resample(outer, n), thickness: null, outer, inner: null, warning };
+    }
     if (loops.length < 2) throw new Error("A solid wall needs an outer and an inner face: this cut has one loop (try the surface mode)");
     const inner = ccw(loops[1]), ro = resample(outer, n), nr = nearestOnPolygon(ro, inner);
+    const warning = loops.length > 2 ? `Cut has ${loops.length} loops; only the 2 largest were used (single-cell approximation).` : null;
     return { mode, midline: ro.map((p, i) => [0.5 * (p[0] + nr.near[i][0]), 0.5 * (p[1] + nr.near[i][1])]), thickness: nr.dist,
-             outer, inner, solidArea: polygonArea(outer) - polygonArea(inner) };
+             outer, inner, solidArea: polygonArea(outer) - polygonArea(inner), warning };
   }
 
   // ------------------------------------------------------------------ thin-walled section
@@ -3286,7 +3322,9 @@ tr.muted td { color: var(--ink-3); }
   }
   // Nx(s) and Nxy(s) at each mid-line point of a single-cell closed section with a uniform wall
   function sectionRunningLoads(sec, loads) {
+    if (!(sec.area > 0) || Math.abs(sec.enclosed) <= 1e-12 * sec.perimeter * sec.perimeter) throw new Error("Section has zero enclosed area or zero wall area; cannot solve thin-walled running loads");
     const p = sec.points, n = p.length, det = sec.Iuu * sec.Iww - sec.Iuw * sec.Iuw;
+    if (Math.abs(det) <= 1e-18 * (sec.Iuu * sec.Iww + 1e-30)) throw new Error("Section second moments of area are degenerate (collinear mid-line)");
     const solve2 = (x, y) => [(sec.Iww * x - sec.Iuw * y) / det, (sec.Iuu * y - sec.Iuw * x) / det];
     const [a, b] = solve2(loads.Bu || 0, loads.Bw || 0), [a1, b1] = solve2(loads.Vu || 0, loads.Vw || 0);
     const Nx = p.map(q => ((loads.N || 0) / sec.area + a * q[0] + b * q[1]) * sec.t);
@@ -3917,16 +3955,22 @@ tr.muted td { color: var(--ink-3); }
       fieldHTML("env-service", "Service", roundIn(u.temp(state.Tservice)), u.tempUnit) +
       fieldHTML("env-dc", "Moisture uptake ΔC", roundIn(state.dC * 100), "% by mass", "full");
     updateDtReadout();
-    $("#crit-hint").textContent = CRIT_HINTS[state.criterion];
-    $("#f12").closest(".field").style.opacity = state.criterion === "tsai_wu" ? 1 : 0.5;
+    updateCritHint();
     syncSymBox();
+  }
+  function updateCritHint() {
+    const badF12 = state.criterion === "tsai_wu" && !(Math.abs(state.f12) < 1);
+    $("#crit-hint").innerHTML = esc(CRIT_HINTS[state.criterion]) +
+      (badF12 ? ` <span class="warn-text">Tsai–Wu requires |f₁₂*| &lt; 1 for a closed failure surface (typically −0.5).</span>` : "");
+    $("#f12").classList.toggle("bad", badF12);
+    $("#f12").closest(".field").style.opacity = state.criterion === "tsai_wu" ? 1 : 0.5;
   }
   function updateDtReadout() {
     const u = U(), d = dT();
     $("#dt-readout").innerHTML = d === 0 ? "ΔT = 0: no thermal residual stress." :
       `ΔT = ${fmt(d * u.dtemp[0], 4)} ${u.dtemp[1]} (service − cure). ${d < 0 ? "Cooling from cure locks residual stress into the plies." : "Heating above the stress-free temperature."}`;
   }
-  function syncSymBox() { $("#sym").checked = /\]_?\d*[sS]\d*$/.test(state.layup.trim()); }
+  function syncSymBox() { $("#sym").checked = /\]\s*_?\d*(?:[oO]_?)?[sS]\d*[tT]?$/.test(state.layup.trim()); }
 
   function readInputs(evtTarget) {
     const u = U(), num = id => { const v = parseFloat($(id).value); return isFinite(v) ? v : 0; };
@@ -3936,8 +3980,7 @@ tr.muted td { color: var(--ink-3); }
     state.dC = num("#env-dc") / 100;
     state.criterion = $("#criterion").value; const dg = parseFloat($("#degradation").value); state.degradation = dg > 0 && dg < 1 ? dg : 1e-6; state.f12 = num("#f12");
     updateDtReadout();
-    $("#crit-hint").textContent = CRIT_HINTS[state.criterion];
-    $("#f12").closest(".field").style.opacity = state.criterion === "tsai_wu" ? 1 : 0.5;
+    updateCritHint();
   }
 
   // ------------------------------------------------------------------ materials panel
@@ -4055,9 +4098,13 @@ tr.muted td { color: var(--ink-3); }
       m[k] = v;
     });
     REQ.forEach(k => { const ok = isFinite(m[k]) && (k === "nu12" ? m[k] >= 0 && m[k] < 1 : m[k] > 0); if (!ok) bad.push($("#md-" + k)); });
+    const stable = isFinite(m.E1) && isFinite(m.E2) && isFinite(m.nu12) && m.E1 > 0 && m.E2 > 0 && (1 - m.nu12 * m.nu12 * m.E2 / m.E1 > 0);
+    if (!stable && !bad.includes($("#md-nu12"))) { bad.push($("#md-nu12"), $("#md-E1"), $("#md-E2")); }
     if (bad.length) {
       bad.forEach(i => i && i.classList.add("bad"));
-      $("#md-error").textContent = "Check the highlighted fields: stiffness, strengths and ply thickness must be positive numbers, and ν₁₂ must be between 0 and 1.";
+      $("#md-error").textContent = !stable
+        ? "Check E₁, E₂, and ν₁₂: orthotropic stability requires 1 − ν₁₂·ν₂₁ > 0 (ν₁₂²·E₂/E₁ < 1)."
+        : "Check the highlighted fields: stiffness, strengths and ply thickness must be positive numbers, and ν₁₂ must be between 0 and 1.";
       return null;
     }
     return m;
@@ -4120,8 +4167,24 @@ tr.muted td { color: var(--ink-3); }
 
   // layup text helpers
   function splitBrackets(t) {
-    const m = /^\s*\[(.*)\]\s*(_?\d*[sS]?\d*[tT]?)\s*$/.exec(t);
+    const m = /^\s*\[(.*)\]\s*(_?\d*(?:[oO]_?)?[sS]?\d*[tT]?)\s*$/.exec(t);
     return m ? { inner: m[1], suffix: m[2] } : null;
+  }
+  function splitTopTokens(inner) {
+    const out = []; let depth = 0, start = 0;
+    for (let i = 0; i < inner.length; i++) {
+      const ch = inner[i];
+      if (ch === "(" || ch === "{") depth++;
+      else if ((ch === ")" || ch === "}") && depth > 0) depth--;
+      else if ((ch === "/" || ch === ",") && depth === 0) {
+        const tok = inner.slice(start, i).trim();
+        if (tok) out.push({ tok, sep: ch });
+        start = i + 1;
+      }
+    }
+    const tail = inner.slice(start).trim();
+    if (tail) out.push({ tok: tail, sep: "/" });
+    return out;
   }
   function addPly(tok) {
     if (state.active && state.active !== "A" && state.mats.length > 1) tok += "@" + state.active;
@@ -4134,16 +4197,19 @@ tr.muted td { color: var(--ink-3); }
   }
   function removePly() {
     const b = splitBrackets(state.layup); if (!b) return;
-    const parts = b.inner.split("/"); parts.pop();
-    setLayup(parts.length ? `[${parts.join("/")}]${b.suffix}` : "");
+    const parts = splitTopTokens(b.inner); parts.pop();
+    if (!parts.length) { setLayup(""); return; }
+    let s = "";
+    parts.forEach((p, i) => { s += p.tok + (i < parts.length - 1 ? p.sep : ""); });
+    setLayup(`[${s}]${b.suffix}`);
   }
   function setLayup(t) { state.layup = t; $("#layup").value = t; syncSymBox(); schedule(); }
   function toggleSym(on) {
     const b = splitBrackets(state.layup); if (!b) return;
-    let sfx = b.suffix.replace(/[sS]/, "");
+    let sfx = b.suffix.replace(/(?:[oO]_?)?[sS]/g, "");
     if (on) sfx = sfx.replace(/^(_?\d*)/, "$1s");
     else sfx = sfx.replace(/bar/gi, "");
-    let inner = b.inner; if (!on) inner = inner.replace(/bar/gi, "");
+    let inner = b.inner; if (!on) inner = inner.replace(/bar|\u0305/gi, "");
     setLayup(`[${inner}]${sfx}`);
   }
 
@@ -4152,6 +4218,12 @@ tr.muted td { color: var(--ink-3); }
   function schedule(delay = 90) { clearTimeout(timer); timer = setTimeout(run, delay); }
   function run() {
     const st = $("#layup-status"), inp = $("#layup");
+    if (!state.layup.trim()) {
+      inp.classList.remove("invalid");
+      st.innerHTML = `<span class="hint">Enter a stacking sequence or use the ply buttons below.</span>`;
+      $("#banner").innerHTML = lastGood ? `<div class="banner">Enter a stacking sequence to update results (showing the last valid layup).</div>` : "";
+      return;
+    }
     let lamNew;
     try {
       const A = matOf(state.mats[0]), tagged = {};
@@ -4735,7 +4807,7 @@ tr.muted td { color: var(--ink-3); }
       <p class="lede">${atScrub ? `Stresses at R = ${fmt(scrubR, 3)} in the damaged laminate: failed plies are discounted, so you can see where their load went.` : "Stresses at the applied load in the undamaged laminate (the classical CLT answer)."}${hasRes ? " Dashed lines show the hygrothermal residual stress alone." : ""} Stresses in ${u.stress[1]}.</p>
       <div class="grid3" id="prof"></div>
       ${legend([{ name: hasRes ? "Applied + residual" : "Applied", color: S1 }].concat(hasRes ? [{ name: "Residual only", color: S2, kind: "dash" }] : []))}
-      <h3>Ply-by-ply at the critical point (${LL.CRITERION_NAMES[state.criterion]})</h3><div class="tbl-wrap" id="ply-table"></div>`;
+      <h3>Ply-by-ply ${atScrub ? `at R = ${fmt(scrubR, 3)} (damaged, scrubber load)` : res.hasMech ? `at the critical point (${LL.CRITERION_NAMES[state.criterion]})` : `under hygrothermal residual load (${LL.CRITERION_NAMES[state.criterion]})`}</h3><div class="tbl-wrap" id="ply-table"></div>`;
     const prof = $("#prof", el);
     for (let c = 0; c < 3; c++) {
       const series = [], hover = [];
@@ -4752,18 +4824,54 @@ tr.muted td { color: var(--ink-3); }
     }
     $$("#ax-seg button", el).forEach(b => b.addEventListener("click", () => { state.stressAxes = b.dataset.v; tabStresses(el); }));
     $$("#ld-seg button", el).forEach(b => b.addEventListener("click", () => { state.stressLoad = b.dataset.v; tabStresses(el); }));
-    // table at applied load (intact) — critical point per chosen criterion
-    const ps = res.plyStrengths, loc = { top: 0, mid: 1, bottom: 2 };
-    const minR = Math.min(...ps.map(p => p.R)), mmT = multiMat();
-    const rows = res.applied.plies.map((p, k) => {
-      const j = loc[ps[k].location] ?? 0, s = p.stress_12[j], sx = p.stress_xy[j], e = p.strain_12[j];
-      return `<tr class="${ps[k].R <= minR * (1 + 1e-6) ? "crit" : ""}"><td class="l">${plyGlyph(lam.plies[k])}${k + 1}</td><td>${fmtA0(p.angle)}</td>${mmT ? `<td class="l">${lam.plies[k].tag}</td>` : ""}<td class="l">${ps[k].location || "—"}</td>
-        <td>${fmt(sx[0] * u.stress[0])}</td><td>${fmt(sx[1] * u.stress[0])}</td><td>${fmt(sx[2] * u.stress[0])}</td>
-        <td>${fmt(s[0] * u.stress[0])}</td><td>${fmt(s[1] * u.stress[0])}</td><td>${fmt(s[2] * u.stress[0])}</td>
-        <td>${fmt(e[0] * 1e6)}</td><td>${fmt(e[1] * 1e6)}</td><td>${fmt(e[2] * 1e6)}</td>
-        <td>${fmt(ps[k].fi, 3)}</td><td><b>${fmt(ps[k].R, 4)}</b></td><td class="l">${plyModeLabel(k, ps[k].mode)}</td></tr>`;
-    }).join("");
-    $("#ply-table", el).innerHTML = `<table><thead><tr><th class="l">Ply</th><th>θ</th>${mmT ? '<th class="l">Mat</th>' : ""}<th class="l">at</th><th>σx</th><th>σy</th><th>τxy</th><th>σ₁</th><th>σ₂</th><th>τ₁₂</th><th>ε₁ µε</th><th>ε₂ µε</th><th>γ₁₂ µε</th><th>FI</th><th>R</th><th class="l">Mode</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const ps = res.plyStrengths, loc = { top: 0, mid: 1, bottom: 2 }, mmT = multiMat();
+    const DAM_MATRIX = new Set(["MT", "MC", "S"]), DAM_ALL = new Set(["FT", "FC", "MT", "MC", "S"]), NO_DIS = new Set();
+    let rows;
+    if (atScrub) {
+      rows = resp.plies.map((p, k) => {
+        const m = lam.plies[k].mat, dis = sa[k] === "fiber" ? DAM_ALL : sa[k] === "matrix" ? DAM_MATRIX : NO_DIS;
+        let bestJ = 0, bestFi = -1;
+        [0, 1, 2].forEach(q => {
+          const fi = LL.failureIndex(state.criterion, p.stress_12[q], p.strain_12[q], m, dis, state.f12, 0);
+          if (fi > bestFi) { bestFi = fi; bestJ = q; }
+        });
+        const s = p.stress_12[bestJ], sx = p.stress_xy[bestJ], e = p.strain_12[bestJ];
+        const stTxt = sa[k] === "fiber" ? "Fiber failed" : sa[k] === "matrix" ? "Matrix cracked" : bestFi >= 1 ? plyModeLabel(k, LL.governingMode(state.criterion, s, e, m, dis, state.f12, 0)) : "Intact";
+        return `<tr class="${sa[k] !== "intact" || bestFi >= 1 ? "crit" : ""}"><td class="l">${plyGlyph(lam.plies[k])}${k + 1}</td><td>${fmtA0(p.angle)}</td>${mmT ? `<td class="l">${lam.plies[k].tag}</td>` : ""}<td class="l">${["top", "mid", "bottom"][bestJ]}</td>
+          <td>${fmt(sx[0] * u.stress[0])}</td><td>${fmt(sx[1] * u.stress[0])}</td><td>${fmt(sx[2] * u.stress[0])}</td>
+          <td>${fmt(s[0] * u.stress[0])}</td><td>${fmt(s[1] * u.stress[0])}</td><td>${fmt(s[2] * u.stress[0])}</td>
+          <td>${fmt(e[0] * 1e6)}</td><td>${fmt(e[1] * 1e6)}</td><td>${fmt(e[2] * 1e6)}</td>
+          <td>${fmt(bestFi, 3)}</td><td>—</td><td class="l">${stTxt}</td></tr>`;
+      }).join("");
+    } else if (!res.hasMech) {
+      rows = res.applied.plies.map((p, k) => {
+        const m = lam.plies[k].mat;
+        let bestJ = 0, bestFi = -1;
+        [0, 1, 2].forEach(q => {
+          const fi = LL.failureIndex(state.criterion, p.stress_12[q], p.strain_12[q], m, NO_DIS, state.f12, 0);
+          if (fi > bestFi) { bestFi = fi; bestJ = q; }
+        });
+        const s = p.stress_12[bestJ], sx = p.stress_xy[bestJ], e = p.strain_12[bestJ];
+        const failed = bestFi >= 1;
+        const modeTxt = failed ? plyModeLabel(k, LL.governingMode(state.criterion, s, e, m, NO_DIS, state.f12, 0)) : "—";
+        return `<tr class="${failed ? "crit" : ""}"><td class="l">${plyGlyph(lam.plies[k])}${k + 1}</td><td>${fmtA0(p.angle)}</td>${mmT ? `<td class="l">${lam.plies[k].tag}</td>` : ""}<td class="l">${["top", "mid", "bottom"][bestJ]}</td>
+          <td>${fmt(sx[0] * u.stress[0])}</td><td>${fmt(sx[1] * u.stress[0])}</td><td>${fmt(sx[2] * u.stress[0])}</td>
+          <td>${fmt(s[0] * u.stress[0])}</td><td>${fmt(s[1] * u.stress[0])}</td><td>${fmt(s[2] * u.stress[0])}</td>
+          <td>${fmt(e[0] * 1e6)}</td><td>${fmt(e[1] * 1e6)}</td><td>${fmt(e[2] * 1e6)}</td>
+          <td>${fmt(bestFi, 3)}</td><td><b>${failed ? "0" : "—"}</b></td><td class="l">${modeTxt}</td></tr>`;
+      }).join("");
+    } else {
+      const minR = Math.min(...ps.map(p => p.R));
+      rows = res.applied.plies.map((p, k) => {
+        const j = loc[ps[k].location] ?? 0, s = p.stress_12[j], sx = p.stress_xy[j], e = p.strain_12[j];
+        return `<tr class="${ps[k].R <= minR * (1 + 1e-6) ? "crit" : ""}"><td class="l">${plyGlyph(lam.plies[k])}${k + 1}</td><td>${fmtA0(p.angle)}</td>${mmT ? `<td class="l">${lam.plies[k].tag}</td>` : ""}<td class="l">${ps[k].location || "—"}</td>
+          <td>${fmt(sx[0] * u.stress[0])}</td><td>${fmt(sx[1] * u.stress[0])}</td><td>${fmt(sx[2] * u.stress[0])}</td>
+          <td>${fmt(s[0] * u.stress[0])}</td><td>${fmt(s[1] * u.stress[0])}</td><td>${fmt(s[2] * u.stress[0])}</td>
+          <td>${fmt(e[0] * 1e6)}</td><td>${fmt(e[1] * 1e6)}</td><td>${fmt(e[2] * 1e6)}</td>
+          <td>${fmt(ps[k].fi, 3)}</td><td><b>${fmt(ps[k].R, 4)}</b></td><td class="l">${plyModeLabel(k, ps[k].mode)}</td></tr>`;
+      }).join("");
+    }
+    $("#ply-table", el).innerHTML = `<table><thead><tr><th class="l">Ply</th><th>θ</th>${mmT ? '<th class="l">Mat</th>' : ""}<th class="l">at</th><th>σx</th><th>σy</th><th>τxy</th><th>σ₁</th><th>σ₂</th><th>τ₁₂</th><th>ε₁ µε</th><th>ε₂ µε</th><th>γ₁₂ µε</th><th>FI</th><th>R</th><th class="l">${atScrub ? "State / mode" : "Mode"}</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   // ---- properties
@@ -4914,8 +5022,15 @@ tr.muted td { color: var(--ink-3); }
       <div class="toolbar"><div class="seg" id="fe-seg"><button data-v="x" aria-pressed="${state.feEdge === "x"}">Free edges along x (y = ±b)</button><button data-v="y" aria-pressed="${state.feEdge === "y"}">Free edges along y (x = ±a)</button></div></div>
       <div class="sheet"><div id="fe-chart"></div></div>
       <p class="footnote">This is the sign and relative size of the edge moment per interface, not a σz magnitude. The real σz is singular at the edge and decays over roughly one laminate thickness.</p>`;
-    const onIn = () => { state.Qx = (parseFloat($("#ils-qx").value) || 0) / u.force[0]; state.Qy = (parseFloat($("#ils-qy").value) || 0) / u.force[0];
-      const sv = parseFloat($("#ils-s").value); state.ilss = isFinite(sv) && sv > 0 ? sv / u.stress[0] : null; drawILS(); };
+    const onIn = e => {
+      state.Qx = (parseFloat($("#ils-qx").value) || 0) / u.force[0];
+      state.Qy = (parseFloat($("#ils-qy").value) || 0) / u.force[0];
+      if (e && e.target && e.target.id === "ils-s") {
+        const sv = parseFloat($("#ils-s").value);
+        state.ilss = isFinite(sv) && sv > 0 ? sv / u.stress[0] : null;
+      }
+      drawILS();
+    };
     ["#ils-qx", "#ils-qy", "#ils-s"].forEach(id => $(id, el).addEventListener("input", onIn));
     $$("#fe-seg button", el).forEach(b => b.addEventListener("click", () => { state.feEdge = b.dataset.v; tabInterlaminar(el); }));
     function drawILS() {
@@ -4933,12 +5048,18 @@ tr.muted td { color: var(--ink-3); }
         extraX: showS ? [S * 1.05, -S * 1.05] : any ? [0] : [-1, 1], xlabel: `[${u.stress[1]}]${any && !showS ? `   interlaminar strength ${fmt(S, 3)} ${u.stress[1]} is off-scale` : ""}`, ylabel: `z [${u.length[1]}]`, hover, hoverMode: "y", w: widthOf($("#ils-chart", el), 0, 480), h: 380 }));
       const ifr = pts.filter(p => p.interface && p.k > 0 && p.k < lam.plies.length);
       const tmax = Math.max(...pts.map(p => Math.hypot(p.txz, p.tyz)));
-      $("#ils-table", el).innerHTML = `<table><thead><tr><th class="l">Interface</th><th class="l">Plies</th><th>τxz</th><th>τyz</th><th>Strength ratio</th></tr></thead><tbody>${ifr.map(p => {
-        const t = Math.hypot(p.txz, p.tyz), r = t > 0 ? (S / u.stress[0]) / t : Infinity;
-        return `<tr class="${t >= tmax * 0.999 && t > 0 ? "crit" : ""}"><td class="l">${p.k}/${p.k + 1}</td><td class="l">${fmtA0(lam.plies[p.k - 1].angle)} / ${fmtA0(lam.plies[p.k].angle)}</td><td>${fmt(p.txz * u.stress[0])}</td><td>${fmt(p.tyz * u.stress[0])}</td><td>${fmt(r, 3)}</td></tr>`; }).join("")}</tbody></table>`;
+      $("#ils-table", el).innerHTML = ifr.length
+        ? `<table><thead><tr><th class="l">Interface</th><th class="l">Plies</th><th>τxz</th><th>τyz</th><th>Strength ratio</th></tr></thead><tbody>${ifr.map(p => {
+          const t = Math.hypot(p.txz, p.tyz), r = t > 0 ? (S / u.stress[0]) / t : Infinity;
+          return `<tr class="${t >= tmax * 0.999 && t > 0 ? "crit" : ""}"><td class="l">${p.k}/${p.k + 1}</td><td class="l">${fmtA0(lam.plies[p.k - 1].angle)} / ${fmtA0(lam.plies[p.k].angle)}</td><td>${fmt(p.txz * u.stress[0])}</td><td>${fmt(p.tyz * u.stress[0])}</td><td>${fmt(r, 3)}</td></tr>`; }).join("")}</tbody></table>`
+        : `<p class="hint" style="padding:10px 12px;margin:0">A single-ply laminate has no interlaminar interfaces.</p>`;
     }
     drawILS();
     // free edge bars
+    if (lam.plies.length < 2) {
+      $("#fe-chart", el).innerHTML = `<p class="hint" style="margin:6px 0">A single-ply laminate has no interlaminar interfaces.</p>`;
+      return;
+    }
     const comp = state.feEdge === "x" ? 1 : 0, fe = LL.freeEdgeIndicator(lam, res.applied, comp);
     const W = widthOf($("#fe-chart", el), 0, 640), rowH = Math.max(16, Math.min(26, 360 / Math.max(fe.length, 1))), H = fe.length * rowH + 56, l = 150, r = 40, mid = (l + W - r) / 2;
     const mmax = Math.max(...fe.map(f => Math.abs(f.M)), 1e-300);
@@ -5001,7 +5122,7 @@ tr.muted td { color: var(--ink-3); }
            P: 65000 * 4.4482216152605, T: 275000 * 4.4482216152605 * 25.4, Fdown: 8000 * 4.4482216152605, Fside: 0, sel: 0, busy: "", error: "", demo: "",
            result: null, cacheKey: "", sections: null },
     // shell FE model: the deck (file text, or a sample built from the current laminate) and the last result
-    fem: { text: "", name: "", sample: "", dTmode: "residual", color: "R", deform: true, sel: null, sid: null, view: null,
+    fem: { text: "", name: "", sample: "", dTmode: "residual", fileTemp: "auto", color: "R", deform: true, sel: null, sid: null, view: null,
            result: null, key: "", pending: "", running: false, error: "", runError: "", seconds: 0 },
   };
   let toolsUnits = null;
@@ -5084,7 +5205,7 @@ tr.muted td { color: var(--ink-3); }
     $("#tl-max", el).addEventListener("input", e => (L.maxPlies = Math.max(2, Math.min(60, parseInt(e.target.value, 10) || 16))));
     $("#tl-run", el).addEventListener("click", runLight);
     const tuF = { OD: () => U().length[0], L: () => U().length[0], x: () => U().length[0], T: () => U().Du[0], P: () => U().Bu[0], V: () => U().Bu[0] };
-    $$("#tt-fields input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { toolState.tube[i.dataset.k] = v / tuF[i.dataset.k](); toolState.tube.light = null; renderTube(); } }));
+    $$("#tt-fields input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { toolState.tube[i.dataset.k] = v / tuF[i.dataset.k](); toolState.tube.light = null; renderTube(); if (toolState.fem.sample === "tube") renderFem(); } }));
     $("#tt-n", el).addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v >= 4 && v <= 360) { toolState.tube.n = v; renderTube(); } });
     $("#tt-f06", el).addEventListener("click", exportTubeF06);
     $("#tt-light", el).addEventListener("click", runTubeLight);
@@ -5206,8 +5327,9 @@ tr.muted td { color: var(--ink-3); }
     if (r.nPlies) head = `<p><b>${r.nPlies} plies</b> is the fewest that reach R ≥ ${L.context.R} under ${esc(crit)} with ${esc(L.context.mat)} (${r.evaluated.toLocaleString()} layups checked).</p>`;
     else if (r.incomplete) head = `<p class="error-text">Stopped after ${r.evaluated.toLocaleString()} layups. Every layup up to ${r.searchedTo} plies was checked and none reached R ≥ ${L.context.R}. Use fewer angles or turn off "Allow a mid-plane ply" to search further.</p>`;
     else head = `<p class="error-text">No layup up to ${toolState.light.maxPlies} plies reaches R ≥ ${L.context.R} (${r.evaluated.toLocaleString()} checked).${best.length && best[best.length - 1][1].R < 0.9 * L.context.R && best.length > 2 && best[best.length - 1][1].R <= best[best.length - 3][1].R * 1.02 ? " R stops improving as plies are added, which usually means residual thermal stress governs; check the cure and service temperatures." : ""}</p>`;
+    const fabA = LL.isFabric(matOf(state.mats[0]));
     out.innerHTML = head + note + (r.passing.length ? `<div class="tbl-wrap"><table><thead><tr><th class="l">Stacking sequence</th><th>R</th><th class="l">Mode</th><th class="l">Critical plies</th><th class="l">Family 0/±45/90</th><th></th></tr></thead><tbody>
-      ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, false))}</td><td class="l">${c.critical.join(", ")}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}
+      ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, fabA))}</td><td class="l">${c.critical.join(", ")}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}
       </tbody></table></div>` : "") +
       (best.length ? `<p class="hint">Best R at each ply count: ${best.map(([n, c]) => `${n}: ${fmtR(c.R)}`).join(", ")}.</p>` : "");
   }
@@ -5249,7 +5371,8 @@ tr.muted td { color: var(--ink-3); }
   function exportWorkbook() {
     const { x, r, mats, fam, sc, ABDu, abdu, short } = resultsModel(), u = x;
     const H = v => ({ v, style: "head" }), T = v => ({ v, style: "title" }), N = v => ({ v, style: "note" }), Bd = v => ({ v, style: "bold" });
-    const c = r.constants, th = r.thermal, ap = r.applied, rs = r.residual, pr = r.progressive, fpf = r.comparison[state.criterion];
+    const c = r.constants, th = r.thermal, ap = r.applied, rs = r.residual, pr = r.progressive, fpf = r.comparison ? r.comparison[state.criterion] : null;
+    const fpfFab = fpf && fpf.plies.length ? LL.isFabric(plyMat(fpf.plies[0] - 1)) : false;
     const now = new Date();
     const block = (title, M, unit, startRow) => [[Bd(`${title} (${unit})`)], ...M.map(row => [null, ...row])];
     // Summary
@@ -5264,7 +5387,7 @@ tr.muted td { color: var(--ink-3); }
       ["Moisture change (mass fraction)", state.dC], ["Failure criterion", LL.CRITERION_NAMES[state.criterion]], ["Failed-ply stiffness factor", state.degradation], [],
       [H("Result"), H("Value")], ["Laminate type", r.cls.family],
       ["First-ply failure load factor R (applied load x R)", fpf ? fpf.R : null], ["Margin of safety R - 1", fpf && isFinite(fpf.R) ? fpf.R - 1 : null],
-      ["First-ply failure: plies", fpf ? fpf.plies.join(", ") : ""], ["First-ply failure: mode", fpf ? LL.modeLabel(fpf.mode, false) : ""], ["First-ply failure: surface", fpf ? fpf.location : ""],
+      ["First-ply failure: plies", fpf ? fpf.plies.join(", ") : ""], ["First-ply failure: mode", fpf ? LL.modeLabel(fpf.mode, fpfFab) : ""], ["First-ply failure: surface", fpf ? fpf.location : ""],
       ["Ultimate (last-ply) load factor", pr ? pr.ultimate : null],
       [`Ex (${u.stress[1]})`, c.Ex * u.stress[0]], [`Ey (${u.stress[1]})`, c.Ey * u.stress[0]], [`Gxy (${u.stress[1]})`, c.Gxy * u.stress[0]], ["nu_xy", c.nuxy], ["nu_yx", c.nuyx],
       [`alpha_x (${u.cte[1]})`, th.alpha_x * u.cte[0]], [`alpha_y (${u.cte[1]})`, th.alpha_y * u.cte[0]], [`alpha_xy (${u.cte[1]})`, th.alpha_xy * u.cte[0]], [],
@@ -5322,11 +5445,19 @@ tr.muted td { color: var(--ink-3); }
       ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_xy[q], ...p.strain_12[q]]));
     resp.push([Bd("Applied (mechanical + residual)")], respHead, ...plyRows(ap), [], [Bd("Residual only (Delta T and moisture)")], respHead, ...plyRows(rs));
     // Failure
-    const fail = [[T("Failure")], [N(`R scales the mechanical loads with residual stress held fixed; failure at load x R. Criterion: ${LL.CRITERION_NAMES[state.criterion]}.`)], [],
+    const fail = [[T("Failure")], [N(r.hasMech ? `R scales the mechanical loads with residual stress held fixed; failure at load x R. Criterion: ${LL.CRITERION_NAMES[state.criterion]}.` : `No mechanical load entered; showing failure index under hygrothermal residual stress alone. Criterion: ${LL.CRITERION_NAMES[state.criterion]}.`)], [],
       [H("Ply"), H("Angle"), H("Material"), H("R"), H("Margin R - 1"), H("Mode"), H("Surface"), H("Failure index at applied load")],
-      ...r.plyStrengths.map((p, k) => [p.ply, p.angle, lam.plies[k].tag || "A", p.R, isFinite(p.R) ? p.R - 1 : null, LL.modeLabel(p.mode, LL.isFabric(lam.plies[k].mat)), p.location, p.fi]), [],
+      ...(r.hasMech
+        ? r.plyStrengths.map((p, k) => [p.ply, p.angle, lam.plies[k].tag || "A", p.R, isFinite(p.R) ? p.R - 1 : null, LL.modeLabel(p.mode, LL.isFabric(lam.plies[k].mat)), p.location, p.fi])
+        : r.applied.plies.map((p, k) => {
+            const m = lam.plies[k].mat, noDis = new Set();
+            let bj = 0, bfi = -1;
+            [0, 1, 2].forEach(q => { const fi = LL.failureIndex(state.criterion, p.stress_12[q], p.strain_12[q], m, noDis, state.f12, 0); if (fi > bfi) { bfi = fi; bj = q; } });
+            const md = bfi >= 1 ? LL.modeLabel(LL.governingMode(state.criterion, p.stress_12[bj], p.strain_12[bj], m, noDis, state.f12, 0), LL.isFabric(m)) : "";
+            return [k + 1, p.angle, lam.plies[k].tag || "A", bfi >= 1 ? 0 : null, bfi >= 1 ? -1 : null, md, ["top", "mid", "bottom"][bj], bfi];
+          })), [],
       [H("Criterion"), H("First-ply R"), H("Plies"), H("Mode"), H("Surface")],
-      ...LL.CRITERIA.map(k => { const q = r.comparison[k]; return [LL.CRITERION_NAMES[k], q.R, q.plies.join(", "), LL.modeLabel(q.mode, false), q.location]; })];
+      ...(r.comparison ? LL.CRITERIA.map(k => { const q = r.comparison[k]; const fab = q.plies.length ? LL.isFabric(lam.plies[q.plies[0] - 1].mat) : false; return [LL.CRITERION_NAMES[k], q.R, q.plies.join(", "), LL.modeLabel(q.mode, fab), q.location]; }) : [[N("No mechanical load, so criterion comparison by R does not apply.")]])];
     // Progressive
     const prog = [[T("Progressive failure")]];
     if (pr) {
@@ -5400,6 +5531,7 @@ tr.muted td { color: var(--ink-3); }
           <div class="field"><label for="tf-file">Model file <span class="unit">.bdf .dat .nas</span></label><input id="tf-file" type="file" accept=".bdf,.dat,.nas,.bulk,.blk,.txt"></div>
           ${sel("tf-sample", FE_SAMPLES, f.sample, "Sample model")}
           ${sel("tf-dt", [["residual", `Sidebar ΔT ${fmt(dT() * u.dtemp[0], 4)} ${u.dtemp[1]} as the cure residual`], ["load", `Sidebar ΔT ${fmt(dT() * u.dtemp[0], 4)} ${u.dtemp[1]} as a load on every element`], ["file", "Only the file's TEMP and TEMPD cards"]], f.dTmode, "Temperatures")}
+          ${!f.sample && f.text ? sel("tf-ftemp", [["auto", `Same as top bar (${u.tempUnit})`], ["C", "SI file (°C)"], ["F", "US file (°F)"]], f.fileTemp || "auto", "File temperature units") : ""}
         </div>
         <div class="row-actions"><button class="btn" id="tf-f06">Download .f06</button><button class="btn" id="tf-bdf">Download the .bdf</button><span class="tool-progress" id="tf-progress" aria-live="polite"></span></div>
         <div id="tf-out"></div></div>`;
@@ -5411,10 +5543,12 @@ tr.muted td { color: var(--ink-3); }
       try { Object.assign(f, { text: await file.text(), name: file.name, sample: "", sel: null, sid: null, view: null, error: "" }); }
       catch (err) { f.error = "Could not read the file: " + err.message; }
       const s = $("#tf-sample"); if (s) s.value = "";
-      renderFem();
+      const tools = $("#panel-tools"); if (tools) tools.dataset.built = "";
+      tabTools(tools);
     });
-    $("#tf-sample", el).addEventListener("change", e => { Object.assign(f, { sample: e.target.value, text: "", name: "", sel: null, sid: null, view: null, error: "" }); renderFem(); });
+    $("#tf-sample", el).addEventListener("change", e => { Object.assign(f, { sample: e.target.value, text: "", name: "", sel: null, sid: null, view: null, error: "" }); const tools = $("#panel-tools"); if (tools) tools.dataset.built = ""; tabTools(tools); });
     $("#tf-dt", el).addEventListener("change", e => { f.dTmode = e.target.value; renderFem(); });
+    const ft = $("#tf-ftemp", el); if (ft) ft.addEventListener("change", e => { f.fileTemp = e.target.value; renderFem(); });
     $("#tf-f06", el).addEventListener("click", femF06);
     $("#tf-bdf", el).addEventListener("click", () => { const t = femText(); if (!t) { toast("Load a model or pick a sample first"); return; } download(femFileName(".bdf"), t, "text/plain"); });
     const out = $("#tf-out", el);
@@ -5488,8 +5622,8 @@ tr.muted td { color: var(--ink-3); }
     try { text = femText(); } catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; return; }
     if (f.error) { out.innerHTML = `<p class="error-text">${esc(f.error)}</p>`; return; }
     if (!text) { out.innerHTML = `<p class="hint">No model loaded. Open a .bdf file, or pick a sample to see how it works. The tube and plate samples are built from the current laminate, temperatures and tube loads, in the units chosen at the top of the page.</p>`; return; }
-    const us = state.units === "US";
-    const dTu = +(dT() * (us ? 9 / 5 : 1)).toPrecision(9);
+    const useF = f.sample || !f.fileTemp || f.fileTemp === "auto" ? state.units === "US" : f.fileTemp === "F";
+    const dTu = +(dT() * (useF ? 9 / 5 : 1)).toPrecision(9);
     const opts = { criterion: state.criterion, f12: state.f12, dT: f.dTmode === "load" ? dTu : 0, residualDT: f.dTmode === "residual" ? dTu : 0 };
     const key = [text.length, hashText(text), opts.criterion, opts.f12, opts.dT, opts.residualDT].join("|");
     if (key === f.key && f.result) { drawFemOut(); return; }
@@ -5798,14 +5932,17 @@ tr.muted td { color: var(--ink-3); }
     const thick = r.stations.filter(s => s.cadThickness).map(s => s.cadThickness.median), tMed = thick.length ? thick.sort((a, b2) => a - b2)[thick.length >> 1] : null;
     const tWarn = tMed && Math.abs(tMed - lam.h) > 0.05 * lam.h;
     const allR = r.stations.filter(s => s.check).map(s => s.check.R[s.check.critical]);
+    const critFab = crit && crit.plies.length ? LL.isFabric(plyMat(crit.plies[0] - 1)) : false;
     const head = crit ? `<p><b>Lowest R = ${fmtR(crit.R)}</b> (margin ${isFinite(crit.R) ? (crit.R - 1 >= 0 ? "+" : "−") + Math.abs(crit.R - 1).toFixed(3) : "∞"}) at the station ${fmt(cs.x * L1[0], 4)} ${L1[1]} from the root,
-        at (u, w) = (${ck.points[ck.critical].map(v => fmt((Math.abs(v) < 1e-4 * r.length ? 0 : v) * L1[0], 4)).join(", ")}) ${L1[1]} from the section centroid: ${esc(LL.modeLabel(crit.mode, false))} in ${plyList(crit.plies)}${crit.R < 1 ? ". This wall fails before the full load" : ""}.
+        at (u, w) = (${ck.points[ck.critical].map(v => fmt((Math.abs(v) < 1e-4 * r.length ? 0 : v) * L1[0], 4)).join(", ")}) ${L1[1]} from the section centroid: ${esc(LL.modeLabel(crit.mode, critFab))} in ${plyList(crit.plies)}${crit.R < 1 ? ". This wall fails before the full load" : ""}.
         Nx = ${fmt(ck.Nx[ck.critical] * nf[0], 5)}, Nxy = ${fmt(ck.Nxy[ck.critical] * nf[0], 5)} ${nf[1]} there.</p>` : `<p>Enter a load to check the wall.</p>`;
     const missing = r.stations.filter(s => !s.wall).map(s => `${+s.fraction.toFixed(3)}${s.openChains ? ` (${s.openChains} open edge chains: the mesh is not closed)` : s.error ? ` (${esc(s.error)})` : ""}`);
+    const wallWarns = [...new Set(r.stations.filter(s => s.wall && s.wall.warning).map(s => s.wall.warning))];
     out.innerHTML = head + `<p class="hint">${esc(c.name)}${c.format !== "sample" ? ` (${c.format})` : ""}: ${mesh.vertices.length.toLocaleString()} vertices, ${mesh.triangles.length.toLocaleString()} triangles, ${fmt(b.size[0] * L1[0], 4)} × ${fmt(b.size[1] * L1[0], 4)} × ${fmt(b.size[2] * L1[0], 4)} ${L1[1]}${c.unitsKnown || c.format === "sample" ? "" : ` (file coordinates read as ${c.fileUnits})`}.
         Beam axis (${ax.map(v => +v.toFixed(4)).join(", ")}) in CAD coordinates, ${fmt(r.length * L1[0], 5)} ${L1[1]} long, root at the ${c.root === "end" ? "high" : "low"} end. Section axes: w is CAD ${Math.abs(r.axis[2]) < 0.9 ? "+Z" : "+Y"} (up), u = w × axis.
         Cuts at the root and tip faces are moved 0.1% of the length inside the part.</p>
       ${tWarn ? `<p class="warn-text">The CAD wall is ${fmt(tMed * L1[0], 4)} ${L1[1]} thick (median), the laminate ${fmt(lam.h * L1[0], 4)} ${L1[1]}. The check uses the CAD mid-line with the laminate thickness.</p>` : ""}
+      ${wallWarns.map(w => `<p class="warn-text">${esc(w)}</p>`).join("")}
       ${missing.length ? `<p class="warn-text">No closed section at station ${missing.join(", ")}.</p>` : ""}
       <div class="tbl-wrap"><table><thead><tr><th class="l">Station</th><th>x from root <span class="unit">${L1[1]}</span></th><th class="l">Wall</th><th>CAD t <span class="unit">${L1[1]}</span></th>
         <th>Enclosed area <span class="unit">${L1[1]}²</span></th><th>Iuu / Iww <span class="unit">${L1[1]}⁴</span></th><th>J <span class="unit">${L1[1]}⁴</span></th><th>Lowest R</th><th class="l">Failure there</th></tr></thead><tbody>
@@ -5814,7 +5951,7 @@ tr.muted td { color: var(--ink-3); }
             <td class="l">${i + 1}</td><td>${fmt(s.x * L1[0], 4)}</td><td class="l">${s.wall ? `${s.wall.mode}, ${s.loops.length} loop${s.loops.length === 1 ? "" : "s"}` : "none"}</td>
             <td>${s.cadThickness ? fmt(s.cadThickness.median * L1[0], 4) : "–"}</td><td>${sc ? fmt(sc.enclosed * L1[0] ** 2, 5) : "–"}</td>
             <td>${sc ? fmt(sc.Iuu * L4, 4) + " / " + fmt(sc.Iww * L4, 4) : "–"}</td><td>${sc ? fmt(sc.J * L4, 4) : "–"}</td>
-            <td>${k ? `<b>${fmtR(k.R[k.critical])}</b>` : "–"}</td><td class="l">${k ? esc(LL.modeLabel(k.mode, false)) + ", " + plyList(k.plies) : ""}</td></tr>`; }).join("")}
+            <td>${k ? `<b>${fmtR(k.R[k.critical])}</b>` : "–"}</td><td class="l">${k ? esc(LL.modeLabel(k.mode, k.plies.length ? LL.isFabric(plyMat(k.plies[0] - 1)) : false)) + ", " + plyList(k.plies) : ""}</td></tr>`; }).join("")}
       </tbody></table></div>
       <div class="grid2 cad-views"><figure class="cad-fig">${cadSectionSVG(r, c.sel, L1, nf)}</figure><figure class="cad-fig">${cadPartSVG(r, L1, allR)}</figure></div>`;
   }
@@ -5891,7 +6028,7 @@ tr.muted td { color: var(--ink-3); }
       notes: f06Notes(x).concat([`Ply 1 is the outer surface; laminate x = beam axis, y = along the mid-line (s counter-clockwise seen from the tip)`,
         `Section: perimeter ${+(sec.perimeter * x.len[0]).toPrecision(6)} ${x.len[1]}, enclosed area ${+(sec.enclosed * x.len[0] ** 2).toPrecision(6)}, Iuu ${+(sec.Iuu * L4).toPrecision(6)}, Iww ${+(sec.Iww * L4).toPrecision(6)}, Iuw ${+((Math.abs(sec.Iuw) < 1e-9 * Math.sqrt(sec.Iuu * sec.Iww) ? 0 : sec.Iuw) * L4).toPrecision(4)}, J ${+(sec.J * L4).toPrecision(6)} (${x.len[1]} units)`,
         `Beam axis (${r.axis.map(v => +v.toFixed(5)).join(", ")}) in CAD coordinates, length ${+(r.length * x.len[0]).toPrecision(6)} ${x.len[1]}; cantilever fixed at the root`,
-        `Critical element ${1001 + k.critical}: strength ratio ${+Rc.toPrecision(6)}, margin ${isFinite(Rc) ? (Rc - 1).toFixed(4) : "inf"}, ${LL.modeLabel(k.mode, false)}`,
+        `Critical element ${1001 + k.critical}: strength ratio ${+Rc.toPrecision(6)}, margin ${isFinite(Rc) ? (Rc - 1).toFixed(4) : "inf"}, ${LL.modeLabel(k.mode, k.plies.length ? LL.isFabric(plyMat(k.plies[0] - 1)) : false)}`,
         "Running loads from single-cell closed-section thin-wall theory; shell buckling not included"]),
       subcase: { id: 1, elements } });
     download(`crago_cla_section_${c.sel + 1}_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
@@ -5907,8 +6044,9 @@ tr.muted td { color: var(--ink-3); }
     catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; t.result = null; return; }
     const u = U(), c = r.critical, nf = u.force, L1 = u.length;
     const step = Math.max(1, Math.round(t.n / 12)), rows = r.stations.filter((s, i) => i % step === 0 || i === r.criticalIndex);
+    const cFab = c.plies.length ? LL.isFabric(plyMat(c.plies[0] - 1)) : false;
     out.innerHTML = `<p><b>Critical station: θ = ${+c.theta.toFixed(2)}° from the top</b> at ${fmt(t.x * L1[0], 4)} ${L1[1]} from the root. Nx = ${fmt(c.Nx * nf[0], 5)}, Nxy = ${fmt(c.Nxy * nf[0], 5)} ${nf[1]}.
-        First-ply failure R = <b>${fmtR(c.R)}</b> (margin ${isFinite(c.R) ? (c.R - 1 >= 0 ? "+" : "−") + Math.abs(c.R - 1).toFixed(3) : "∞"}), ${esc(LL.modeLabel(c.mode, false))} in ${plyList(c.plies)}${c.R < 1 ? ", so this wall fails before the full load" : ""}.</p>
+        ${c.mode ? `First-ply failure R = <b>${fmtR(c.R)}</b> (margin ${isFinite(c.R) ? (c.R - 1 >= 0 ? "+" : "−") + Math.abs(c.R - 1).toFixed(3) : "∞"}), ${esc(LL.modeLabel(c.mode, cFab))} in ${plyList(c.plies)}${c.R < 1 ? ", so this wall fails before the full load" : ""}` : "No ply fails under any multiple of these loads"}.</p>
       <div class="grid2"><div class="tbl-wrap"><table class="kv"><tbody>
         <tr><td class="l">Mid-surface radius / wall thickness</td><td>${fmt(r.radius * L1[0], 5)} / ${fmt(r.h * L1[0], 4)} ${L1[1]}</td></tr>
         <tr><td class="l">Bending moment at this station</td><td>${fmt(r.moment * u.Du[0], 5)} ${u.Du[1]}</td></tr>
@@ -5957,7 +6095,7 @@ tr.muted td { color: var(--ink-3); }
     out.innerHTML = (r.nPlies ? `<p><b>${r.nPlies} plies</b> (${fmt(r.nPlies * matOf(state.mats[0]).t_ply * u.length[0], 4)} ${u.length[1]}) is the thinnest wall of material A that reaches R ≥ ${t.lightCtx.R} at all ${t.lightCtx.nS} stations around the tube, using the angles and rules set in the lightest-layup section below (${r.evaluated.toLocaleString()} layups checked). The loads have no moments, so ply order does not change R; one order of each ply mix is shown.</p>`
       : `<p class="error-text">No wall up to ${Math.max(toolState.light.maxPlies, 60)} plies reaches R ≥ ${t.lightCtx.R}. If the best R stops rising as plies are added, residual thermal stress governs; check the cure and service temperatures and the criterion.</p>`) +
       (r.passing.length ? `<div class="tbl-wrap"><table><thead><tr><th class="l">Stacking sequence</th><th>R</th><th class="l">Mode</th><th class="l">Family 0/±45/90</th><th></th></tr></thead><tbody>
-        ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, false))}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}</tbody></table></div>` : "");
+        ${r.passing.map(c => `<tr><td class="l"><b>${esc(c.notation)}</b></td><td>${fmtR(c.R)}</td><td class="l">${esc(LL.modeLabel(c.mode, LL.isFabric(matOf(state.mats[0]))))}</td><td class="l">${[c.family.p0, c.family.p45, c.family.p90].map(v => Math.round(v)).join("/")}</td><td><button class="mini-btn" data-use="${esc(c.notation)}">Use</button></td></tr>`).join("")}</tbody></table></div>` : "");
   }
 
   // ---- NASTRAN/PATRAN-style .f06
@@ -6007,7 +6145,7 @@ tr.muted td { color: var(--ink-3); }
         `Mid-surface radius ${+(r.radius * x.len[0]).toPrecision(7)} ${x.len[1]}; bending moment at station ${+(r.moment * x.D[0]).toPrecision(7)} ${x.D[1]}`,
         `EA ${+(r.EA * x.B[0]).toPrecision(6)} ${x.B[1]}; EI ${+(r.EI * x.D[0] * x.len[0]).toPrecision(6)} and GJ ${+(r.GJ * x.D[0] * x.len[0]).toPrecision(6)} ${x.B[1]}*${x.len[1]}^2`,
         `Tip deflection ${+(r.tipDeflection * x.len[0]).toPrecision(5)} ${x.len[1]} (bending ${+(r.tipDeflectionBending * x.len[0]).toPrecision(5)}); tip twist ${+r.tipTwistDeg.toPrecision(5)} deg`,
-        `Critical element ${1001 + r.criticalIndex} (theta ${+c.theta.toFixed(3)} deg): strength ratio ${+c.R.toPrecision(6)}, margin ${isFinite(c.R) ? (c.R - 1).toFixed(4) : "inf"}, ${LL.modeLabel(c.mode, false)}`,
+        `Critical element ${1001 + r.criticalIndex} (theta ${+c.theta.toFixed(3)} deg): strength ratio ${+c.R.toPrecision(6)}, margin ${isFinite(c.R) ? (c.R - 1).toFixed(4) : "inf"}, ${LL.modeLabel(c.mode, c.plies.length ? LL.isFabric(plyMat(c.plies[0] - 1)) : false)}`,
         "Running loads from thin-wall beam theory; shell buckling not included"]),
       subcase: { id: 1, elements } });
     download(`crago_cla_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
@@ -6066,8 +6204,12 @@ tr.muted td { color: var(--ink-3); }
   }
   function exportCSV() {
     const u = U(), rows = [["ply", "angle_deg", "material", "point", `z_${u.length[1]}`, `sx_${u.stress[1]}`, `sy`, `txy`, `s1_${u.stress[1]}`, "s2", "t12", "e1_ue", "e2_ue", "g12_ue", "R", "mode"]];
-    res.applied.plies.forEach((p, k) => [0, 1, 2].forEach(q => rows.push([k + 1, p.angle, lam.plies[k].tag || "A", ["top", "mid", "bottom"][q], p.z[q] * u.length[0],
-      ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_12[q].map(v => v * 1e6), res.plyStrengths[k].R, res.plyStrengths[k].mode])));
+    res.applied.plies.forEach((p, k) => [0, 1, 2].forEach(q => {
+      const hasR = res.hasMech || res.plyStrengths[k].R === 0;
+      rows.push([k + 1, p.angle, lam.plies[k].tag || "A", ["top", "mid", "bottom"][q], p.z[q] * u.length[0],
+        ...p.stress_xy[q].map(v => v * u.stress[0]), ...p.stress_12[q].map(v => v * u.stress[0]), ...p.strain_12[q].map(v => v * 1e6),
+        hasR ? res.plyStrengths[k].R : "", hasR ? res.plyStrengths[k].mode : ""]);
+    }));
     download(`crago-cla_${slug()}_plies.csv`, rows.map(r => r.map(v => (typeof v === "number" ? (isFinite(v) ? +v.toPrecision(8) : "inf") : v)).join(",")).join("\n"), "text/csv");
   }
   function printAll() {
@@ -6159,7 +6301,7 @@ tr.muted td { color: var(--ink-3); }
     $("#layup").addEventListener("input", e => { state.layup = e.target.value; syncSymBox(); schedule(160); });
     $("#ply-chips").addEventListener("click", e => { const b = e.target.closest("[data-add]"); if (b) addPly(b.dataset.add); });
     $("#undo-ply").addEventListener("click", removePly);
-    $("#clear-plies").addEventListener("click", () => setLayup("[]s"));
+    $("#clear-plies").addEventListener("click", () => setLayup(""));
     $("#sym").addEventListener("change", e => toggleSym(e.target.checked));
     $("#mat-rows").addEventListener("change", onMatRowsChange);
     $("#mat-rows").addEventListener("input", e => {
