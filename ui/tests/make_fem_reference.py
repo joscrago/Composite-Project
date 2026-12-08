@@ -36,6 +36,9 @@ def cases():
     yield "tube, RBE3 tip, cure cool-down", "tsai_wu", tube_bdf(n_circ=12, n_len=4, tip="RBE3", dT=-280.0)
     yield "tube, free-laminate cure residual", "max_strain", tube_bdf(n_circ=12, n_len=4), {"residual_dT": -280.0}
     yield "tube, uniform temperature load plus residual", "hashin", tube_bdf(n_circ=8, n_len=3, angled=(500.0, 0.0, 0.0, 1.0)), {"dT_uniform": 50.0, "residual_dT": -100.0}
+    yield ("tube, tape and cloth plies (two MAT8, cloth read as fabric), cure residual", "hashin",
+           tube_bdf(layup="[45@C/0/0@C/0_2/0@C/0/0@C/45_3@C/0@C/45_2@C]s", materials={"C": "AS4/3501-6 cloth (AE project)"},
+                    n_circ=12, n_len=4, T=-275000.0), {"residual_dT": -280.0})
     yield "Scordelis-Lo roof, quads", "max_stress", scordelis_lo_bdf(6)
     yield "Scordelis-Lo roof, triangles", "max_stress", scordelis_lo_bdf(6, tria=True)
     props = mat8_card(1, AS4, "SI") + "\n" + pcomp_card(1, 1, [0, 90, 90, 0], 0.125)

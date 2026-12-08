@@ -128,6 +128,7 @@
     { name: "HW: -65 °F dry, 350 °F cure, Nx 1000 / Ny -540 / Mx 100, max strain", s: { layup: HWLAY, mats: [mrow("A", COLD)], N: [1000 * LBF_IN, -540 * LBF_IN, 0], M: [100 * INLB_IN, 0, 0], Tcure: F2C(350), Tservice: F2C(-65), criterion: "max_strain", units: "US" } },
     { name: "HW: 250 °F dry, 350 °F cure, Nx 1000 / Ny -540 / Mx 100, max strain", s: { layup: HWLAY, mats: [mrow("A", HOT)], N: [1000 * LBF_IN, -540 * LBF_IN, 0], M: [100 * INLB_IN, 0, 0], Tcure: F2C(350), Tservice: F2C(250), criterion: "max_strain", units: "US" } },
     { name: "HW: [45,-45,0,90]os, Nx 100 / Ny -50 / Mx 25, max strain (RT dry)", s: { layup: "[45,-45,0,90]os", mats: [mrow("A", TAPE)], N: [100 * LBF_IN, -50 * LBF_IN, 0], M: [25 * INLB_IN, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_strain", units: "US" } },
+    { name: "HW: Design-project tube wall, 0° tape + cloth, at its critical root point (θ = 50°)", s: { layup: "[0_4@B/45@B/0_2/45@B/0_4/45@B/0_2]s", mats: [mrow("A", TAPE), mrow("B", CLOTH)], N: [6514.8 * LBF_IN, 0, 3370.5 * LBF_IN], M: [0, 0, 0], Tcure: F2C(350), Tservice: F2C(70), criterion: "hashin", units: "US" } },
     { name: "AS4/3501-6 tape + cloth hybrid (RT dry)", s: { layup: "[45@B/0_3/45@B/90]s", mats: [mrow("A", TAPE), mrow("B", CLOTH)], N: [1500 * LBF_IN, 0, 600 * LBF_IN], M: [0, 0, 0], Tcure: 21, Tservice: 21, criterion: "max_strain", units: "US" } },
     { name: "Quasi-isotropic, biaxial tension", s: { layup: "[0/±45/90]s", mats: [mrow("A", "T300/5208")], N: [150, 50, 0], M: [0, 0, 0], Tcure: 177, Tservice: 21, criterion: "hashin" } },
     { name: "IM7/8552 skin, axial + shear", s: { layup: "[0/±30/±60/90]s", mats: [mrow("A", "IM7/8552")], N: [200, 0, 60], M: [0, 0, 0], Tcure: 180, Tservice: 20, criterion: "tsai_wu" } },
@@ -1301,6 +1302,9 @@
     // AE design project defaults: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb (stored in N, mm)
     tube: { OD: 8 * 25.4, L: 36 * 25.4, T: 275000 * 4.4482216152605 * 25.4, P: 65000 * 4.4482216152605, V: 8000 * 4.4482216152605, x: 0, n: 36,
             result: null, error: "", light: null, lightErr: "", running: false, progress: "" },
+    // ply drops on the unrolled tube: extents by ply number (mm, degrees); geometry and loads come from tube
+    pmap: { ext: {}, mirror: true, caseKey: "combined", color: "R", target: 1.5, nx: 37, n: 72, sel: null, pm: null, results: {}, key: "", done: false,
+            run: 0, progress: "", error: "" },
     // CAD part: mesh as read (file units) plus the view and load settings; loads default to the design project
     cad: { raw: null, name: "", format: "", unitsKnown: false, fileUnits: null, axis: "auto", root: "start", mode: "auto", stations: "0, 0.25, 0.5, 0.75, 1",
            P: 65000 * 4.4482216152605, T: 275000 * 4.4482216152605 * 25.4, Fdown: 8000 * 4.4482216152605, Fside: 0, sel: 0, busy: "", error: "", demo: "",
@@ -1313,7 +1317,7 @@
   const numList = t => String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => isFinite(x));
   function tabTools(el, force) {
     if (el.dataset.built !== "1" || toolsUnits !== state.units) { buildTools(el); toolsUnits = state.units; }
-    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderFem(); renderCad();
+    renderMicro(); renderQbar(); renderOrder(); renderLight(); renderTube(); renderPm(); renderFem(); renderCad();
   }
   function buildTools(el) {
     const u = U(), mu = u.modulus, ms = toolState.micro;
@@ -1322,12 +1326,13 @@
     const L = toolState.light;
     el.innerHTML = `<p class="lede">Calculators for the lamina and layup questions the main analysis doesn't answer directly. They use the units selected at the top of the page.</p>
       <div class="tool" id="tool-tube"><h3>Thin-walled tube under torsion, axial load and a tip load</h3>
-        <p class="hint">Cantilevered circular tube (the AE design project). The current laminate is the wall, ply 1 on the outside; laminate x is the tube axis and y the hoop direction. Running loads from thin-wall beam theory are checked at every station around the circumference at the chosen distance from the root, with the sidebar criterion and temperatures. Shell buckling is not included yet.</p>
+        <p class="hint">Cantilevered circular tube (the AE design project). The current laminate is the wall, ply 1 on the outside; laminate x is the tube axis and y the hoop direction. Running loads from thin-wall beam theory are checked at every station around the circumference at the chosen distance from the root, with the sidebar criterion and temperatures. Buckling uses the design project's hand method: orthotropic Donnell axial buckling, NASA SP-8007 knockdowns and its moderate-length torsion formula, combined as R<sub>c</sub> + R<sub>s</sub>² = 1. Check the knockdowns against your class's method. The root line shows the edge shear a rigid clamp puts into the wall and the interlaminar shear it drives.</p>
         <div class="fields three" id="tt-fields">${[["OD", "Outer diameter", u.length], ["L", "Length, root to tip", u.length], ["T", "Torque T", u.Du], ["P", "Axial load P (tension +)", u.Bu],
           ["V", "Tip load V (downward +)", u.Bu], ["x", "Station from root", u.length]].map(([k, lab, uu]) => `<div class="field"><label for="tt-${k}">${lab} <span class="unit">${uu[1]}</span></label><input id="tt-${k}" data-k="${k}" type="number" step="any" value="${+(toolState.tube[k] * uu[0]).toPrecision(7)}"></div>`).join("")}
           <div class="field"><label for="tt-n">Stations around</label><input id="tt-n" type="number" min="4" max="360" step="1" value="${toolState.tube.n}"></div></div>
         <div class="row-actions"><button class="btn" id="tt-f06">Download tube .f06</button><button class="btn" id="tt-light">Find lightest tube wall</button><span class="tool-progress" id="tt-progress" aria-live="polite"></span></div>
         <div id="tt-out"></div><div id="tt-light-out"></div></div>
+      ${pmToolHTML(u)}
       ${femToolHTML()}
       ${cadToolHTML(u)}
       <div class="tool" id="tool-micro"><h3>Micromechanics: lamina stiffness from fiber and matrix</h3>
@@ -1389,10 +1394,11 @@
     $("#tl-max", el).addEventListener("input", e => (L.maxPlies = Math.max(2, Math.min(60, parseInt(e.target.value, 10) || 16))));
     $("#tl-run", el).addEventListener("click", runLight);
     const tuF = { OD: () => U().length[0], L: () => U().length[0], x: () => U().length[0], T: () => U().Du[0], P: () => U().Bu[0], V: () => U().Bu[0] };
-    $$("#tt-fields input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { toolState.tube[i.dataset.k] = v / tuF[i.dataset.k](); toolState.tube.light = null; renderTube(); } }));
+    $$("#tt-fields input[data-k]", el).forEach(i => i.addEventListener("input", () => { const v = parseFloat(i.value); if (isFinite(v)) { toolState.tube[i.dataset.k] = v / tuF[i.dataset.k](); toolState.tube.light = null; renderTube(); schedulePm(250); } }));
     $("#tt-n", el).addEventListener("input", e => { const v = parseInt(e.target.value, 10); if (v >= 4 && v <= 360) { toolState.tube.n = v; renderTube(); } });
     $("#tt-f06", el).addEventListener("click", exportTubeF06);
     $("#tt-light", el).addEventListener("click", runTubeLight);
+    wirePm(el);
     wireCad(el);
     wireFem(el);
     el.addEventListener("click", e => { const b = e.target.closest("[data-use]"); if (b) { setLayup(b.dataset.use); toast(`Layup set to ${b.dataset.use}`); } });
@@ -2210,10 +2216,11 @@
     let r;
     try { const ti = tubeInputs(); r = LL.checkTube(lam, ti.geom, ti.loads, { criterion: state.criterion, f12: state.f12 }, ti.x, ti.n, dT(), state.dC); t.result = r; t.error = ""; }
     catch (e) { out.innerHTML = `<p class="error-text">${esc(e.message)}</p>`; t.result = null; return; }
-    const u = U(), c = r.critical, nf = u.force, L1 = u.length;
+    const u = U(), c = r.critical, nf = u.force, L1 = u.length, b = r.buckling, cl = r.clamp;
     const step = Math.max(1, Math.round(t.n / 12)), rows = r.stations.filter((s, i) => i % step === 0 || i === r.criticalIndex);
     out.innerHTML = `<p><b>Critical station: θ = ${+c.theta.toFixed(2)}° from the top</b> at ${fmt(t.x * L1[0], 4)} ${L1[1]} from the root. Nx = ${fmt(c.Nx * nf[0], 5)}, Nxy = ${fmt(c.Nxy * nf[0], 5)} ${nf[1]}.
-        First-ply failure R = <b>${fmtR(c.R)}</b> (margin ${isFinite(c.R) ? (c.R - 1 >= 0 ? "+" : "−") + Math.abs(c.R - 1).toFixed(3) : "∞"}), ${esc(LL.modeLabel(c.mode, false))} in ${plyList(c.plies)}${c.R < 1 ? ", so this wall fails before the full load" : ""}.</p>
+        First-ply failure R = <b>${fmtR(c.R)}</b> (margin ${isFinite(c.R) ? (c.R - 1 >= 0 ? "+" : "−") + Math.abs(c.R - 1).toFixed(3) : "∞"}), ${esc(LL.modeLabel(c.mode, c.plies.length > 0 && c.plies.every(k => LL.isFabric(lam.plies[k - 1].mat))))} in ${plyList(c.plies)}${c.R < 1 ? ", so this wall fails before the full load" : ""}.
+        Buckling load factor λ = <b>${fmtR(r.buckling.loadFactor)}</b> with the largest shear (the side), ${fmtR(r.buckling.loadFactorBottom)} with the torsion-only shear at the compression side${r.buckling.loadFactor < 1 ? ", so the wall buckles before the full load" : ""}.</p>
       <div class="grid2"><div class="tbl-wrap"><table class="kv"><tbody>
         <tr><td class="l">Mid-surface radius / wall thickness</td><td>${fmt(r.radius * L1[0], 5)} / ${fmt(r.h * L1[0], 4)} ${L1[1]}</td></tr>
         <tr><td class="l">Bending moment at this station</td><td>${fmt(r.moment * u.Du[0], 5)} ${u.Du[1]}</td></tr>
@@ -2223,7 +2230,14 @@
       </tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th class="l">θ</th><th>Nx <span class="unit">${nf[1]}</span></th><th>Nxy <span class="unit">${nf[1]}</span></th><th>R</th></tr></thead><tbody>
         ${rows.map(s => `<tr${s === c ? ' class="crit"' : ""}><td class="l">${+s.theta.toFixed(2)}°</td><td>${fmt(s.Nx * nf[0], 5)}</td><td>${fmt(s.Nxy * nf[0], 5)}</td><td>${fmtR(s.R)}</td></tr>`).join("")}
-      </tbody></table></div></div>`;
+      </tbody></table></div></div>
+      <h4>Buckling and the root edge</h4>
+      <div class="tbl-wrap"><table class="kv"><tbody>
+        <tr><td class="l">Axial buckling N<sub>cr</sub> (classical)</td><td class="l">${fmt(b.Ncr * nf[0], 5)} ${nf[1]}: ${b.m} half-waves of ${fmt(b.halfWave * L1[0], 3)} ${L1[1]}, ${b.n === 0 ? "axisymmetric" : b.n + " waves around"}; γ bending ${fmt(b.gammaBending, 3)}, axial ${fmt(b.gammaAxial, 3)}</td></tr>
+        <tr><td class="l">Torsional buckling T<sub>cr</sub> (classical)</td><td class="l">${fmt(b.Tcr * u.Du[0], 5)} ${u.Du[1]}; × γ ${b.gammaTorsion} gives N<sub>xy,cr</sub> = ${fmt(b.NxyCr * nf[0], 5)} ${nf[1]} (Batdorf Z ${Math.round(b.Z).toLocaleString()})</td></tr>
+        <tr><td class="l">Buckling demand ratios</td><td class="l">R<sub>c</sub> = ${fmt(b.Rc, 4)} (compression ${fmt(b.NcNet * nf[0], 5)} ${nf[1]}); R<sub>s</sub> = ${fmt(b.RsSide, 4)} side, ${fmt(b.RsBottom, 4)} torsion only</td></tr>
+        <tr><td class="l">Root edge (rigid clamp)</td><td class="l">Q<sub>x</sub>(0) = ${fmt(cl.Qx0 * nf[0], 4)} ${nf[1]}, dying out over ${fmt(cl.decayLength * L1[0], 3)} ${L1[1]}; peak τ<sub>xz</sub> = ${fmt(cl.tauMax * u.stress[0], 3)} ${u.stress[1]} (${fmt(cl.tauFactor, 3)} Q<sub>x</sub>/h), R = ${fmtR(cl.R)} against S₁₃ = S₁₂ in ply ${cl.ply}</td></tr>
+      </tbody></table></div>`;
     renderTubeLight();
   }
   let tubeJob = null;
@@ -2251,6 +2265,316 @@
       setTimeout(step, 0);
     };
     setTimeout(step, 0);
+  }
+  // ------------------------------------------------------------------ ply drops on the flattened tube (engine: plyMap*)
+  const PM_CASES = [["torsion", "1. Torsion alone", [1, 0, 0]], ["axial", "2. Axial load alone", [0, 1, 0]], ["bending", "3. Bending (tip load) alone", [0, 0, 1]],
+                    ["combined", "4. Combined", [1, 1, 1]], ["reversed", "4r. Combined, torque reversed", [-1, 1, 1]]];
+  function pmSymmetric() {
+    if (!lam) return false; const n = lam.plies.length;
+    return lam.plies.every((p, k) => p.angle === lam.plies[n - 1 - k].angle && p.mat === lam.plies[n - 1 - k].mat);
+  }
+  function pmEditable() { const n = lam ? lam.plies.length : 0, m = toolState.pmap.mirror && pmSymmetric(); return { n, mirror: m, count: m ? Math.ceil(n / 2) : n }; }
+  function pmBuild() {
+    const P = toolState.pmap, n = lam.plies.length;
+    for (const k of Object.keys(P.ext)) if (+k > n) delete P.ext[k];
+    return LL.plyMap(lam, tubeInputs().geom, lam.plies.map((_, k) => P.ext[k + 1] || null));
+  }
+  function pmSetExt(k, e) {
+    const P = toolState.pmap, { n, mirror } = pmEditable();
+    const full = !e || (e.x0 <= 0 && (e.x1 == null || e.x1 >= toolState.tube.L) && e.th1 - e.th0 >= 360 - 1e-9);
+    const v = full ? null : Object.assign({ x0: 0, x1: null, th0: 0, th1: 360 }, e);
+    for (const q of mirror ? [k, n + 1 - k] : [k]) { if (v) P.ext[q] = Object.assign({}, v); else delete P.ext[q]; }
+    P.key = ""; schedulePm();
+  }
+  function pmLoads(c) { const t = toolState.tube, f = PM_CASES.find(x => x[0] === c)[2]; return { T: f[0] * t.T, P: f[1] * t.P, V: f[2] * t.V }; }
+  function pmKey() {
+    return JSON.stringify([lam && lam.notation, state.mats, tubeInputs(), state.criterion, state.f12, dT(), state.dC, toolState.pmap.ext, toolState.pmap.nx, toolState.pmap.n]);
+  }
+  function schedulePm(ms = 120) { clearTimeout(schedulePm.t); schedulePm.t = setTimeout(runPm, ms); }
+  // the shown case first, then the others for the summary; one case per tick so the page stays responsive
+  function runPm() {
+    const P = toolState.pmap; if (!$("#pm-out")) return;
+    if (!lam) { $("#pm-out").innerHTML = `<p class="error-text">Enter a valid stacking sequence first.</p>`; return; }
+    const key = pmKey(); if (key === P.key && P.done) { renderPm(); return; }
+    P.key = key; P.results = {}; P.done = false; P.error = "";
+    let pm; try { pm = pmBuild(); } catch (e) { P.error = e.message; renderPm(); return; }
+    P.pm = pm;
+    const order = [P.caseKey].concat(PM_CASES.map(c => c[0]).filter(c => c !== P.caseKey));
+    const st = { criterion: state.criterion, f12: state.f12 }, run = ++P.run;
+    const step = i => {
+      if (run !== P.run) return;
+      if (i >= order.length) { P.done = true; renderPm(); return; }
+      const c = order[i], ld = pmLoads(c);
+      P.progress = `Computing ${PM_CASES.find(x => x[0] === c)[1].replace(/^\S+ /, "").toLowerCase()} (${i + 1} of ${order.length})…`;
+      const pr = $("#pm-progress"); if (pr) pr.textContent = P.progress;
+      setTimeout(() => {
+        if (run !== P.run) return;
+        try {
+          if (ld.T === 0 && ld.P === 0 && ld.V === 0) P.results[c] = null;
+          else P.results[c] = { map: LL.plyMapStrength(pm, ld, st, dT(), state.dC, P.nx, P.n), stiff: LL.plyMapStiffness(pm, ld, P.n), buck: LL.plyMapBuckling(pm, ld, P.n) };
+        } catch (e) { P.error = e.message; P.results[c] = null; }
+        if (i === 0 || i === order.length - 1) renderPm();
+        step(i + 1);
+      }, 0);
+    };
+    step(0);
+  }
+  function pmToolHTML(u) {
+    const P = toolState.pmap;
+    const sel = (id, opts, v, lab) => `<div class="field"><label for="${id}">${lab}</label><select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${k === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
+    return `<div class="tool" id="tool-pmap"><h3>Ply drops on the flattened tube</h3>
+      <p class="hint">The tube above, unrolled: the length runs left to right from the clamped root, and the circumference runs down from the top (0°) through the side (90°) and the bottom (180°). Every ply of the sidebar laminate covers the whole tube until you give it a smaller patch: pick a ply in the table, then drag on the map to draw where it goes, or type the numbers. With a symmetric laminate each ply and its mirror move together. The map colors each point by the strength ratio of the plies present there, under the running loads of the case shown; a thinner patch of wall carries less of the bending load than its stiffer neighbours (modulus-weighted section) and the torsion shear flow is the same everywhere. Buckling at each station uses the weakest local wall as if it ran the whole length, which is conservative. The tube's geometry and loads come from the tool above; the criterion and temperatures from the sidebar.</p>
+      <div class="fields three">
+        ${sel("pm-case", PM_CASES.map(c => [c[0], c[1]]), P.caseKey, "Load case shown")}
+        ${sel("pm-color", [["R", "Strength ratio R"], ["plies", "Plies present"]], P.color, "Color by")}
+        <div class="field"><label for="pm-target">Design target R</label><input id="pm-target" type="number" min="0.1" step="0.05" value="${P.target}"></div>
+        <div class="field"><label for="pm-nx">Stations along the length</label><input id="pm-nx" type="number" min="5" max="145" step="1" value="${P.nx}"></div>
+        <div class="field"><label for="pm-n">Points around</label><input id="pm-n" type="number" min="12" max="180" step="12" value="${P.n}"></div>
+      </div>
+      <div class="row-actions"><label class="check"><input type="checkbox" id="pm-mirror"${P.mirror ? " checked" : ""}> Move each ply with its mirror (symmetric drops)</label><button class="btn" id="pm-save">Save ply map (.json)</button><button class="btn" id="pm-open-btn">Open ply map</button><input type="file" id="pm-open" accept=".json" hidden>
+        <button class="btn" id="pm-svg-layup">Layup diagram (.svg)</button><button class="btn" id="pm-svg-map">Strength map (.svg)</button><button class="btn" id="pm-csv">Drop table (.csv)</button>
+        <button class="btn" id="pm-clear">Clear all drops</button><span class="tool-progress" id="pm-progress" aria-live="polite"></span></div>
+      <div class="pm-grid"><figure class="pm-fig"><div id="pm-map"></div><figcaption id="pm-legend"></figcaption></figure>
+        <div class="tbl-wrap pm-plies" id="pm-plies"></div></div>
+      <div id="pm-out"></div></div>`;
+  }
+  function wirePm(el) {
+    const P = toolState.pmap;
+    P.tableHTML = "";
+    $("#pm-case", el).addEventListener("change", e => { P.caseKey = e.target.value; P.key = ""; schedulePm(0); });
+    $("#pm-color", el).addEventListener("change", e => { P.color = e.target.value; renderPm(); });
+    $("#pm-target", el).addEventListener("input", e => { const v = parseFloat(e.target.value); if (v > 0) { P.target = v; renderPm(); } });
+    $("#pm-nx", el).addEventListener("change", e => { const v = parseInt(e.target.value, 10); if (v >= 5 && v <= 145) { P.nx = v; schedulePm(); } });
+    $("#pm-n", el).addEventListener("change", e => { const v = parseInt(e.target.value, 10); if (v >= 12 && v <= 180) { P.n = v; schedulePm(); } });
+    $("#pm-mirror", el).addEventListener("change", e => { P.mirror = e.target.checked; renderPm(); });
+    $("#pm-clear", el).addEventListener("click", () => { P.ext = {}; P.sel = null; P.key = ""; schedulePm(0); });
+    $("#pm-save", el).addEventListener("click", savePmJSON);
+    $("#pm-open", el).addEventListener("change", openPmJSON);
+    $("#pm-open-btn", el).addEventListener("click", () => $("#pm-open", el).click());
+    $("#pm-svg-layup", el).addEventListener("click", () => { if (P.pm) download("ply-layup-diagram.svg", pmLayupSVG(P.pm, true), "image/svg+xml"); });
+    $("#pm-svg-map", el).addEventListener("click", () => { const r = P.results[P.caseKey]; if (P.pm && r) download(`strength-map-${P.caseKey}.svg`, pmMapSVG(P.pm, r.map, { standalone: true }), "image/svg+xml"); });
+    $("#pm-csv", el).addEventListener("click", () => { if (P.pm) download("ply-drop-table.csv", pmDropCSV(P.pm), "text/csv"); });
+    el.addEventListener("click", e => {
+      const b = e.target.closest("[data-pm]"); if (!b) return;
+      const [act, k] = b.dataset.pm.split(":"), q = +k;
+      if (act === "draw") { P.sel = P.sel === q ? null : q; renderPm(); }
+      else if (act === "full") { pmSetExt(q, null); }
+      else if (act === "flip") { const e0 = P.ext[q]; if (e0) pmSetExt(q, Object.assign({}, e0, { th0: e0.th1 % 360, th1: e0.th0 === 0 && e0.th1 === 360 ? 360 : e0.th0 })); }
+    });
+    el.addEventListener("change", e => {
+      const i = e.target.closest("[data-pme]"); if (!i) return;
+      const [k, f] = i.dataset.pme.split(":"), q = +k, uL = U().length[0], v = parseFloat(i.value);
+      const cur = Object.assign({ x0: 0, x1: null, th0: 0, th1: 360 }, P.ext[q] || {});
+      if (!isFinite(v)) { if (f === "x1") cur.x1 = null; else return; }
+      else if (f === "x0" || f === "x1") cur[f] = Math.min(Math.max(v / uL, 0), toolState.tube.L);
+      else cur[f] = f === "th1" && v === 360 ? 360 : ((v % 360) + 360) % 360;
+      if (cur.th0 === cur.th1) cur.th1 = cur.th0 + 360;
+      pmSetExt(q, cur);
+    });
+  }
+  // map geometry shared by the view, the drawing and the exports
+  function pmFrame(W, H) { const ml = 64, mr = 12, mt = 12, mb = 38; return { W, H, ml, mr, mt, mb, pw: W - ml - mr, ph: H - mt - mb }; }
+  function pmColors() {
+    const css = getComputedStyle(document.documentElement), col = k => hexRGB(css.getPropertyValue(k) || "#888");
+    return { sheet: col("--sheet"), accent: col("--accent"), critical: col("--critical"), ink: col("--ink"), ink3: col("--ink-3"), rule: col("--rule-2") };
+  }
+  function pmMapSVG(pm, res, opt = {}) {
+    const P = toolState.pmap, u = U(), uL = u.length, L = pm.geom.L, F = pmFrame(opt.W || 760, opt.H || 400), C = opt.colors || pmColors();
+    const X = x => F.ml + x / L * F.pw, Y = t => F.mt + t / 360 * F.ph, n = res.theta.length, d = 360 / n, xs = res.xs;
+    const rgb = c => `rgb(${c.join(",")})`;
+    let lo = Infinity, hi = -Infinity, nlo = Infinity, nhi = -Infinity;
+    res.points.forEach(p => { if (isFinite(p.R)) { lo = Math.min(lo, p.R); hi = Math.max(hi, p.R); } nlo = Math.min(nlo, p.nPlies); nhi = Math.max(nhi, p.nPlies); });
+    const cap = Math.min(hi, Math.max(lo * 1.75, P.target * 1.2));      // saturate well above the lowest R so the critical band reads
+    const tOf = p => P.color === "plies" ? (nhi > nlo ? (nhi - p.nPlies) / (nhi - nlo) : 0.5) : (!isFinite(p.R) ? 0 : cap - lo < 1e-12 ? 1 : Math.min(1, Math.max(0, (cap - p.R) / (cap - lo))));
+    const parts = [];
+    if (opt.standalone) parts.push(`<rect x="0" y="0" width="${F.W}" height="${F.H}" fill="#ffffff"/>`);
+    xs.forEach((x, i) => {
+      const a = i === 0 ? 0 : (xs[i - 1] + x) / 2, b = i === xs.length - 1 ? L : (x + xs[i + 1]) / 2;
+      if (b - a <= 1e-9 * L) return;
+      for (let j = 0; j < n; j++) {
+        const p = res.points[i * n + j], c = P.color === "R" && p.R < 1 ? C.critical : mixRGB(C.sheet, C.accent, 0.12 + 0.88 * tOf(p));
+        const spans = j === 0 ? [[0, d / 2], [360 - d / 2, 360]] : [[p.theta - d / 2, p.theta + d / 2]];
+        for (const [t0, t1] of spans) parts.push(`<rect x="${X(a).toFixed(2)}" y="${Y(t0).toFixed(2)}" width="${(X(b) - X(a) + 0.4).toFixed(2)}" height="${(Y(t1) - Y(t0) + 0.4).toFixed(2)}" fill="${rgb(c)}"${P.color === "R" && p.R >= 1 && p.R < P.target ? ` class="pm-below"` : ""}/>`);
+      }
+    });
+    // below-target hatch, drawn over the cells it applies to
+    parts.push(`<defs><pattern id="pm-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="${rgb(C.ink)}" stroke-opacity="0.35" stroke-width="1.2"/></pattern></defs>`);
+    if (P.color === "R") xs.forEach((x, i) => {
+      const a = i === 0 ? 0 : (xs[i - 1] + x) / 2, b = i === xs.length - 1 ? L : (x + xs[i + 1]) / 2; if (b - a <= 1e-9 * L) return;
+      for (let j = 0; j < n; j++) { const p = res.points[i * n + j]; if (!(p.R >= 1 && p.R < P.target)) continue;
+        const spans = j === 0 ? [[0, d / 2], [360 - d / 2, 360]] : [[p.theta - d / 2, p.theta + d / 2]];
+        for (const [t0, t1] of spans) parts.push(`<rect x="${X(a).toFixed(2)}" y="${Y(t0).toFixed(2)}" width="${(X(b) - X(a)).toFixed(2)}" height="${(Y(t1) - Y(t0)).toFixed(2)}" fill="url(#pm-hatch)"/>`); }
+    });
+    // axes
+    parts.push(`<rect x="${F.ml}" y="${F.mt}" width="${F.pw}" height="${F.ph}" fill="none" stroke="${rgb(C.ink)}" stroke-width="1"/>`);
+    [[0, "Top 0°"], [90, "Side 90°"], [180, "Bottom 180°"], [270, "Side 270°"], [360, "Top 360°"]].forEach(([t, lab]) => {
+      parts.push(`<line x1="${F.ml - 4}" x2="${F.ml + F.pw}" y1="${Y(t)}" y2="${Y(t)}" stroke="${rgb(C.ink3)}" stroke-opacity="${t % 360 ? 0.5 : 0}" stroke-dasharray="2 3"/>`);
+      parts.push(`<text x="${F.ml - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="${rgb(C.ink3)}">${lab}</text>`);
+    });
+    const step = L * uL[0] > 30 ? 6 : L * uL[0] > 12 ? 3 : 1, nt = Math.floor(L * uL[0] / step + 1e-9);
+    for (let i = 0; i <= nt; i++) { const x = i * step / uL[0];
+      parts.push(`<line x1="${X(x)}" x2="${X(x)}" y1="${F.mt + F.ph}" y2="${F.mt + F.ph + 4}" stroke="${rgb(C.ink)}"/><text x="${X(x)}" y="${F.mt + F.ph + 16}" text-anchor="middle" font-size="11" fill="${rgb(C.ink3)}">${+(i * step).toFixed(3)}</text>`); }
+    parts.push(`<text x="${F.ml}" y="${F.H - 4}" font-size="11" fill="${rgb(C.ink3)}">Root (clamped)</text><text x="${F.ml + F.pw / 2}" y="${F.H - 4}" text-anchor="middle" font-size="11" fill="${rgb(C.ink3)}">x from the root, ${uL[1]}</text><text x="${F.ml + F.pw}" y="${F.H - 4}" text-anchor="end" font-size="11" fill="${rgb(C.ink3)}">Tip</text>`);
+    // ply patches
+    pmPatches(pm).forEach(g => g.rects.forEach(([x0, x1, t0, t1], ri) => {
+      const s = P.sel !== null && g.plies.includes(P.sel);
+      parts.push(`<rect x="${X(x0)}" y="${Y(t0)}" width="${X(x1) - X(x0)}" height="${Y(t1) - Y(t0)}" fill="none" stroke="${rgb(s ? C.accent : C.ink)}" stroke-width="${s ? 2.6 : 1.3}"${s ? "" : ' stroke-dasharray="5 3"'}/>`);
+      if (ri === 0) parts.push(`<text x="${X(x0) + 4}" y="${Y(t0) + 13}" font-size="11" font-weight="600" fill="${rgb(C.ink)}">${g.label}</text>`);
+    }));
+    // critical point
+    const k = res.critical;
+    if (k && isFinite(k.R)) parts.push(`<circle cx="${X(k.x)}" cy="${Y(k.theta)}" r="7" fill="none" stroke="${rgb(k.R < 1 ? C.critical : C.ink)}" stroke-width="2"/><text x="${X(k.x) + (X(k.x) > F.ml + F.pw - 140 ? -10 : 10)}" y="${Y(k.theta) - 9}" text-anchor="${X(k.x) > F.ml + F.pw - 140 ? "end" : "start"}" font-size="12" font-weight="600" fill="${rgb(C.ink)}">R = ${fmtR(k.R)}</text>`);
+    if (!opt.standalone) parts.push(`<rect id="pm-draft" x="0" y="0" width="0" height="0" fill="${rgb(C.accent)}" fill-opacity="0.18" stroke="${rgb(C.accent)}" stroke-width="1.5" style="display:none"/>`);
+    const title = opt.standalone ? `<title>${esc(PM_CASES.find(c => c[0] === P.caseKey)[1])}: strength ratio on the unrolled tube</title>` : "";
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${F.W} ${F.H}" width="${opt.standalone ? F.W : "100%"}"${opt.standalone ? ` height="${F.H}"` : ""} font-family="sans-serif" role="img" aria-label="Unrolled tube colored by ${P.color === "R" ? "strength ratio" : "plies present"}">${title}${parts.join("")}</svg>`;
+  }
+  // patches of plies that do not cover the whole tube, grouped with their mirrors: { plies, label, rects: [[x0, x1, t0, t1]] }
+  function pmPatches(pm) {
+    const L = pm.geom.L, n = pm.lam.plies.length, groups = new Map();
+    pm.extents.forEach((e, k) => {
+      const x1 = e.x1 == null ? L : Math.min(e.x1, L), full = e.x0 <= 0 && x1 >= L && e.th1 - e.th0 >= 360 - 1e-9; if (full) return;
+      const key = JSON.stringify([e.x0, x1, e.th0, e.th1]); if (!groups.has(key)) groups.set(key, { plies: [], e, x1 });
+      groups.get(key).plies.push(k + 1);
+    });
+    return [...groups.values()].map(g => {
+      const { e, x1 } = g, md = v => ((v % 360) + 360) % 360, a = md(e.th0), b = e.th1 - e.th0 >= 360 - 1e-9 ? a + 360 : md(e.th1);
+      const rects = e.th1 - e.th0 >= 360 - 1e-9 ? [[e.x0, x1, 0, 360]] : a < b ? [[e.x0, x1, a, b]] : [[e.x0, x1, a, 360], [e.x0, x1, 0, b]];
+      const ang = g.plies.map(k => LL.fmtAngle(pm.lam.plies[k - 1].angle) + "°" + (pm.lam.plies[k - 1].tag && pm.lam.plies[k - 1].tag !== "A" ? "@" + pm.lam.plies[k - 1].tag : ""));
+      return { plies: g.plies, rects, label: `${g.plies.join("/")} (${[...new Set(ang)].join(", ")})`, n: g.plies.length };
+    });
+  }
+  function renderPm() {
+    const P = toolState.pmap, out = $("#pm-out"); if (!out) return;
+    const u = U(), uL = u.length;
+    if (!lam) { out.innerHTML = `<p class="error-text">Enter a valid stacking sequence first.</p>`; $("#pm-map").innerHTML = ""; $("#pm-plies").innerHTML = ""; return; }
+    if (P.key !== pmKey()) { schedulePm(0); }
+    const pm = P.pm, res = P.results[P.caseKey];
+    // ply table
+    const { n, mirror, count } = pmEditable();
+    const num = (k, f, v) => `<input class="pm-num" data-pme="${k}:${f}" type="number" step="any" value="${v}" aria-label="ply ${k} ${f}">`;
+    const tableHTML = `<table class="data"><thead><tr><th>Ply</th><th>Angle</th><th>x from</th><th>x to</th><th>θ from</th><th>θ to</th><th>Covers</th><th></th></tr></thead><tbody>${
+      Array.from({ length: count }, (_, i) => i + 1).map(k => {
+        const p = lam.plies[k - 1], e = Object.assign({ x0: 0, x1: null, th0: 0, th1: 360 }, P.ext[k] || {}), x1 = e.x1 == null ? toolState.tube.L : e.x1;
+        const ph = (Math.max(x1 - e.x0, 0) / toolState.tube.L) * (LL.plyArc(e) / 360);
+        const fullPly = !P.ext[k];
+        return `<tr class="${P.sel === k ? "sel" : ""}${fullPly ? "" : " pm-dropped"}"><td class="l">${k}${mirror && n + 1 - k !== k ? `<span class="unit"> / ${n + 1 - k}</span>` : ""}</td><td>${esc(LL.fmtAngle(p.angle))}${p.tag && p.tag !== "A" ? `<span class="unit">@${p.tag}</span>` : ""}</td>
+          <td>${num(k, "x0", +(e.x0 * uL[0]).toPrecision(5))}</td><td>${num(k, "x1", +(x1 * uL[0]).toPrecision(5))}</td><td>${num(k, "th0", +e.th0.toFixed(2))}</td><td>${num(k, "th1", +e.th1.toFixed(2))}</td>
+          <td>${fullPly ? "all" : Math.round(100 * Math.min(1, ph)) + " %"}</td>
+          <td class="pm-acts"><button class="link-btn" data-pm="draw:${k}" aria-pressed="${P.sel === k}">${P.sel === k ? "Drawing…" : "Draw"}</button>${fullPly ? "" : ` <button class="link-btn" data-pm="flip:${k}" title="Cover the rest of the circumference instead">Other arc</button> <button class="link-btn" data-pm="full:${k}">Full</button>`}</td></tr>`;
+      }).join("")}</tbody></table>`;
+    // rebuild the table only when its contents change, and keep the cursor where it was (a recompute must not eat an edit)
+    const tb = $("#pm-plies");
+    if (tb && tableHTML !== P.tableHTML) {
+      const a = document.activeElement, keep = a && tb.contains(a) && a.dataset ? a.dataset.pme || a.dataset.pm : null;
+      tb.innerHTML = tableHTML; P.tableHTML = tableHTML;
+      if (keep) { const q = tb.querySelector(`[data-pme="${keep}"],[data-pm="${keep}"]`); if (q) q.focus(); }
+    }
+    // map
+    const mapEl = $("#pm-map");
+    if (P.error) { mapEl.innerHTML = `<p class="error-text">${esc(P.error)}</p>`; }
+    else if (pm && res && res.map) { mapEl.innerHTML = pmMapSVG(pm, res.map, { W: Math.max(560, Math.min(900, mapEl.clientWidth || 760)) }); wirePmDraw(mapEl.querySelector("svg"), pm); }
+    else if (!res && P.results[P.caseKey] === null) mapEl.innerHTML = `<p class="hint">This case has no load: set it in the tube tool above.</p>`;
+    else mapEl.innerHTML = `<div class="computing">${esc(P.progress || "Computing…")}</div>`;
+    const C = pmColors(), ramp = [0, 0.5, 1].map(t => `rgb(${mixRGB(C.sheet, C.accent, 0.12 + 0.88 * t)}) ${t * 100}%`).join(", ");
+    $("#pm-legend").innerHTML = `<span class="fe-leg"><span>${P.color === "R" ? "Strength ratio R" : "Plies present"}</span><span class="fe-leg-end">${P.color === "R" ? "high" : "most"}</span><span class="fe-ramp" style="background:linear-gradient(90deg, ${ramp})"></span><span class="fe-leg-end">${P.color === "R" ? "low" : "fewest"}</span>${P.color === "R" ? `<span class="fe-sw" style="background:rgb(${C.critical})"></span><span>R below 1</span><span class="fe-sw pm-sw-hatch"></span><span>below the target ${P.target}</span>` : ""}</span>
+      <span class="fe-tip">${P.sel ? `Drawing ply ${P.sel}${mirror ? ` and ${n + 1 - P.sel}` : ""}: drag a rectangle on the map. Snaps to ${fmt(toolState.tube.L / 72 * uL[0], 3)} ${uL[1]} and ${360 / P.n}°.` : "Choose Draw next to a ply, then drag on the map to place it. Dashed outlines are the dropped plies."}</span>`;
+    const pr = $("#pm-progress"); if (pr) pr.textContent = P.done ? "" : P.progress;
+    // summary
+    if (!pm) { out.innerHTML = ""; return; }
+    const w = LL.plyMapWeight(pm), wFull = LL.plyMapWeight(LL.plyMap(lam, pm.geom, null)), lb = u.length[1] === "in";
+    const wtxt = g => lb ? `${fmt(g / 453.59237, 4)} lb` : `${fmt(g / 1000, 4)} kg`;
+    const rows = PM_CASES.map(([c, lab]) => { const r = P.results[c];
+      if (r === undefined) return `<tr><td class="l">${lab}</td><td colspan="5"><span class="computing">…</span></td></tr>`;
+      if (r === null) return `<tr><td class="l">${lab}</td><td colspan="5">no load</td></tr>`;
+      const k = r.map.critical, b = r.buck;
+      return `<tr${c === P.caseKey ? ' class="sel"' : ""}><td class="l">${lab}</td><td><b>${fmtR(k.R)}</b>${k.R < P.target ? ` <span class="badge warn">below ${P.target}</span>` : ""}</td><td>x = ${fmt(k.x * uL[0], 4)} ${uL[1]}, θ = ${+k.theta.toFixed(1)}°, ${k.nPlies} plies</td>
+        <td>${esc(LL.modeLabel(k.mode, k.plies.length > 0 && k.plies.every(q => LL.isFabric(lam.plies[q - 1].mat))))} in ${plyList(k.plies)}</td><td>${fmtR(b.loadFactor)} / ${fmtR(b.loadFactorBottom)}${b.loadFactor < 1.5 ? ` <span class="badge warn">below 1.5</span>` : ""}</td>
+        <td>${fmt(r.stiff.tipDeflection * uL[0], 4)} ${uL[1]}, ${fmt(r.stiff.tipTwistDeg, 4)}°</td></tr>`; }).join("");
+    const drops = LL.plyMapDropTable(pm).filter(r => !r.full), regs = LL.plyMapRegions(pm, P.n, 73);
+    out.innerHTML = `<p>Weight <b>${wtxt(w)}</b>, against ${wtxt(wFull)} with every ply full (${w < wFull ? `${fmt(100 * (1 - w / wFull), 3)} % lighter` : "no saving"}). ${drops.length ? `${drops.length} of ${lam.plies.length} plies are dropped somewhere; the wall has ${regs.length} different laminates.` : "No ply is dropped yet."}</p>
+      <div class="tbl-wrap"><table class="data"><thead><tr><th>Load case</th><th>Lowest R</th><th>Where</th><th>Mode</th><th>Buckling λ (side / torsion only)</th><th>Tip deflection, twist</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${drops.length ? `<h4>Drop table</h4><div class="tbl-wrap"><table class="data"><thead><tr><th>Ply</th><th>Angle</th><th>Material</th><th>x from (${uL[1]})</th><th>x to (${uL[1]})</th><th>θ from</th><th>θ to</th></tr></thead><tbody>${
+        drops.map(r => `<tr><td class="l">${r.ply}</td><td>${esc(LL.fmtAngle(r.angle))}</td><td>${r.tag}</td><td>${fmt(r.x0 * uL[0], 4)}</td><td>${fmt(r.x1 * uL[0], 4)}</td><td>${+r.th0.toFixed(1)}°</td><td>${+r.th1.toFixed(1)}°</td></tr>`).join("")}</tbody></table></div>
+      <h4>Regions</h4><div class="tbl-wrap"><table class="data"><thead><tr><th>Plies</th><th>Thickness (${uL[1]})</th><th>Share of the surface</th><th>Along the length (${uL[1]})</th></tr></thead><tbody>${
+        regs.map(g => `<tr><td class="l">${g.n}</td><td>${fmt(g.h * uL[0], 4)}</td><td>${fmt(100 * g.fraction, 3)} %</td><td>${fmt(g.xRange[0] * uL[0], 4)} to ${fmt(g.xRange[1] * uL[0], 4)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  }
+  function wirePmDraw(svg, pm) {
+    const P = toolState.pmap; if (!svg) return;
+    const vb = svg.viewBox.baseVal, F = pmFrame(vb.width, vb.height), L = pm.geom.L, sx = L / 72, st = 360 / P.n;
+    const toData = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * vb.width / r.width, y = (e.clientY - r.top) * vb.height / r.height;
+      return [Math.min(Math.max((x - F.ml) / F.pw, 0), 1) * L, Math.min(Math.max((y - F.mt) / F.ph, 0), 1) * 360]; };
+    let start = null; const draft = svg.querySelector("#pm-draft");
+    svg.style.cursor = P.sel ? "crosshair" : "default";
+    svg.addEventListener("pointerdown", e => { if (!P.sel) return; svg.setPointerCapture(e.pointerId); start = toData(e); });
+    svg.addEventListener("pointermove", e => { if (!start) return; const q = toData(e);
+      const X = x => F.ml + x / L * F.pw, Y = t => F.mt + t / 360 * F.ph;
+      draft.style.display = ""; draft.setAttribute("x", X(Math.min(start[0], q[0]))); draft.setAttribute("y", Y(Math.min(start[1], q[1])));
+      draft.setAttribute("width", Math.abs(X(q[0]) - X(start[0]))); draft.setAttribute("height", Math.abs(Y(q[1]) - Y(start[1]))); });
+    svg.addEventListener("pointerup", e => { if (!start) return; const q = toData(e), s0 = start; start = null; draft.style.display = "none";
+      let x0 = Math.round(Math.min(s0[0], q[0]) / sx) * sx, x1 = Math.round(Math.max(s0[0], q[0]) / sx) * sx;
+      let t0 = Math.round(Math.min(s0[1], q[1]) / st) * st, t1 = Math.round(Math.max(s0[1], q[1]) / st) * st;
+      if (x1 - x0 < sx / 2 || t1 - t0 < st / 2) return;
+      if (x1 >= L - 1e-9 * L) x1 = null; if (t0 <= 0 && t1 >= 360) { t0 = 0; t1 = 360; }
+      pmSetExt(P.sel, { x0, x1, th0: t0, th1: t1 }); });
+  }
+  function pmSpec() {
+    const P = toolState.pmap, u = U(), uL = u.length[0], { n, mirror } = pmEditable(), t = toolState.tube;
+    const matKey = r => (r.custom ? r.custom.name : r.key);
+    const plies = [];
+    Object.keys(P.ext).map(Number).sort((a, b) => a - b).forEach(k => { if (mirror && k > n + 1 - k) return; const e = P.ext[k];
+      plies.push({ ply: k, x0: +(e.x0 * uL).toPrecision(10), x1: e.x1 == null ? null : +(e.x1 * uL).toPrecision(10), th0: e.th0, th1: e.th1 }); });
+    const others = {}; state.mats.filter(r => r.tag !== "A").forEach(r => { others[r.tag] = matKey(r); });
+    return { name: "Ply map from Crago's CLA", units: u.length[1] === "in" ? "US" : "SI", layup: state.layup, material: matKey(state.mats.find(r => r.tag === "A") || state.mats[0]),
+             materials: others, OD: +(t.OD * uL).toPrecision(10), L: +(t.L * uL).toPrecision(10),
+             loads: { T: +(t.T * u.Du[0]).toPrecision(10), P: +(t.P * u.Bu[0]).toPrecision(10), V: +(t.V * u.Bu[0]).toPrecision(10) },
+             dT: +(dT() * u.dtemp[0]).toPrecision(8), criterion: state.criterion, mirror, plies };
+  }
+  function savePmJSON() { download("ply-map.json", JSON.stringify(pmSpec(), null, 2), "application/json"); }
+  async function openPmJSON(e) {
+    const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
+    try {
+      const s = JSON.parse(await file.text()), f = (s.units || "SI").toUpperCase() === "US" ? 25.4 : 1, P = toolState.pmap;
+      if (s.layup && s.layup !== state.layup) setLayup(s.layup);
+      P.ext = {}; P.mirror = s.mirror !== false;
+      const nPl = lam ? lam.plies.length : 0;
+      for (const r of s.plies || []) { const ex = { x0: (r.x0 || 0) * f, x1: r.x1 == null ? null : r.x1 * f, th0: r.th0 == null ? 0 : r.th0, th1: r.th1 == null ? 360 : r.th1 };
+        P.ext[r.ply] = ex; if (P.mirror && nPl) P.ext[nPl + 1 - r.ply] = Object.assign({}, ex); }
+      if (s.OD) toolState.tube.OD = s.OD * f; if (s.L) toolState.tube.L = s.L * f;
+      P.key = ""; toast(`Opened ${file.name}`); buildTools($("#panel-tools")); tabTools($("#panel-tools"));
+    } catch (err) { toast("Could not read the ply map: " + err.message); }
+  }
+  function pmDropCSV(pm) {
+    const u = U(), uL = u.length, areas = LL.plyMapAreas(pm);
+    const head = `ply,angle_deg,material,x_from_${uL[1]},x_to_${uL[1]},theta_from_deg,theta_to_deg,full,area_${uL[1]}2`;
+    return [head].concat(LL.plyMapDropTable(pm).map((r, i) => [r.ply, r.angle, r.tag, +(r.x0 * uL[0]).toPrecision(8), +(r.x1 * uL[0]).toPrecision(8), r.th0, r.th1, r.full ? "yes" : "no", +(areas[i] * uL[0] * uL[0]).toPrecision(8)].join(","))).join("\n") + "\n";
+  }
+  // layup diagram for the report: every dropped ply drawn on the unrolled tube with its number, angle and edges,
+  // the full plies listed, and the stacking of each region
+  function pmLayupSVG(pm, standalone) {
+    const u = U(), uL = u.length, L = pm.geom.L, W = 900, F = pmFrame(W, 420), X = x => F.ml + x / L * F.pw, Y = t => F.mt + 40 + t / 360 * F.ph;
+    const ink = "#1b1f24", mute = "#5b6470", parts = [`<rect x="0" y="0" width="${W}" height="100%" fill="#ffffff"/>`];
+    parts.push(`<text x="${F.ml}" y="24" font-size="15" font-weight="600" fill="${ink}">Ply layup on the unrolled tube: ${esc(pm.lam.notation)}</text>`);
+    parts.push(`<rect x="${X(0)}" y="${Y(0)}" width="${F.pw}" height="${F.ph}" fill="#f4f6f8" stroke="${ink}"/>`);
+    [[0, "Top 0°"], [90, "Side 90°"], [180, "Bottom 180°"], [270, "Side 270°"], [360, "Top 360°"]].forEach(([t, lab]) => parts.push(`<text x="${F.ml - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="${mute}">${lab}</text><line x1="${X(0)}" x2="${X(L)}" y1="${Y(t)}" y2="${Y(t)}" stroke="${mute}" stroke-opacity="0.35" stroke-dasharray="2 3"/>`));
+    const pats = pmPatches(pm), dash = ["", "6 3", "2 3", "8 3 2 3", "12 4"];
+    const xsb = new Set();
+    pats.forEach((g, i) => g.rects.forEach(([x0, x1, t0, t1], ri) => {
+      xsb.add(x0); xsb.add(x1);
+      parts.push(`<rect x="${X(x0)}" y="${Y(t0)}" width="${X(x1) - X(x0)}" height="${Y(t1) - Y(t0)}" fill="none" stroke="${ink}" stroke-width="1.4" stroke-dasharray="${dash[i % dash.length]}"/>`);
+      if (ri === 0) parts.push(`<text x="${X(x0) + 4}" y="${Y(t0) + 13 + 12 * (i % 3)}" font-size="11" font-weight="600" fill="${ink}">${esc(g.label)}</text>`);
+    }));
+    [...xsb].filter(x => x > 0 && x < L).sort((a, b) => a - b).forEach(x => parts.push(`<line x1="${X(x)}" x2="${X(x)}" y1="${Y(360) + 4}" y2="${Y(360) + 14}" stroke="${ink}"/><text x="${X(x)}" y="${Y(360) + 26}" text-anchor="middle" font-size="10" fill="${ink}">${+(x * uL[0]).toPrecision(4)}</text>`));
+    parts.push(`<text x="${X(0)}" y="${Y(360) + 26}" font-size="10" fill="${mute}">Root</text><text x="${X(L)}" y="${Y(360) + 26}" text-anchor="end" font-size="10" fill="${mute}">Tip, x = ${+(L * uL[0]).toPrecision(4)} ${uL[1]}</text>`);
+    // region stacks
+    const regs = LL.plyMapRegions(pm, 72, 73);
+    let y = Y(360) + 52;
+    parts.push(`<text x="${F.ml}" y="${y}" font-size="13" font-weight="600" fill="${ink}">Regions (plies from the outer surface)</text>`); y += 18;
+    regs.forEach(g => { const lamR = LL.plyMapLocal(pm, pm.lam.plies.map((_, k) => g.plies.includes(k + 1)));
+      parts.push(`<text x="${F.ml}" y="${y}" font-size="11" fill="${ink}">${g.n} plies, ${+(g.h * uL[0]).toPrecision(4)} ${uL[1]}, ${+(100 * g.fraction).toPrecision(3)} % of the surface: ${esc(LL.compactNotation(lamR.plies.map(p => [p.angle, p.tag])))}</text>`); y += 16; });
+    y += 6;
+    const full = pm.extents.map((e, k) => k + 1).filter(k => !pats.some(g => g.plies.includes(k)));
+    parts.push(`<text x="${F.ml}" y="${y}" font-size="11" fill="${mute}">Full plies (whole tube): ${full.length ? full.join(" ") : "none"}</text>`); y += 20;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" font-family="sans-serif">${parts.join("")}</svg>`;
   }
   function renderTubeLight() {
     const out = $("#tt-light-out"), t = toolState.tube; if (!out) return;
@@ -2313,7 +2637,9 @@
         `EA ${+(r.EA * x.B[0]).toPrecision(6)} ${x.B[1]}; EI ${+(r.EI * x.D[0] * x.len[0]).toPrecision(6)} and GJ ${+(r.GJ * x.D[0] * x.len[0]).toPrecision(6)} ${x.B[1]}*${x.len[1]}^2`,
         `Tip deflection ${+(r.tipDeflection * x.len[0]).toPrecision(5)} ${x.len[1]} (bending ${+(r.tipDeflectionBending * x.len[0]).toPrecision(5)}); tip twist ${+r.tipTwistDeg.toPrecision(5)} deg`,
         `Critical element ${1001 + r.criticalIndex} (theta ${+c.theta.toFixed(3)} deg): strength ratio ${+c.R.toPrecision(6)}, margin ${isFinite(c.R) ? (c.R - 1).toFixed(4) : "inf"}, ${LL.modeLabel(c.mode, false)}`,
-        "Running loads from thin-wall beam theory; shell buckling not included"]),
+        `Buckling (Donnell axial, NASA SP-8007 knockdowns and torsion formula, Rc + Rs^2 = 1): load factor ${+r.buckling.loadFactor.toPrecision(4)} with the side shear, ${+r.buckling.loadFactorBottom.toPrecision(4)} with torsion-only shear`,
+        `Rigid-clamp root edge: Qx(0) ${+(r.clamp.Qx0 * x.Nr[0]).toPrecision(4)}, peak interlaminar shear ${+(r.clamp.tauMax * x.stress[0]).toPrecision(4)} in ply ${r.clamp.ply}, R ${+r.clamp.R.toPrecision(4)} against S13 = S12`,
+        "Running loads from thin-wall beam theory"]),
       subcase: { id: 1, elements } });
     download(`crago_cla_tube_${slug().replace(/[^\w]/g, "_")}.f06`, LLF06.write(model), "text/plain");
     toast("Tube .f06 written");

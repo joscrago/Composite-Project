@@ -69,8 +69,15 @@ def _lamina_from_mat8(m, t) -> tuple[Lamina, bool]:
     inf = float("inf")
     lam = Lamina(name=f"MAT8 {m.mid}", E1=m.E1, E2=m.E2, G12=m.G12 or m.E2 / 2.0, nu12=m.nu12,
                  Xt=m.Xt or inf, Xc=m.Xc or inf, Yt=m.Yt or inf, Yc=m.Yc or inf, S=m.S or inf,
-                 alpha1=m.a1, alpha2=m.a2, t_ply=t, density=m.rho or None)
+                 alpha1=m.a1, alpha2=m.a2, t_ply=t, density=m.rho or None, form="fabric" if _balanced(m) else "UD")
     return lam, have
+
+
+def _balanced(m) -> bool:
+    """A MAT8 with the same stiffness and strengths in directions 1 and 2 is read as a balanced woven fabric (MAT8 has
+    no fabric flag): Hashin then checks warp and fill alike."""
+    same = lambda a, b: a is not None and b is not None and abs(a - b) <= 1e-6 * max(abs(a), abs(b))  # noqa: E731
+    return bool(m.Xt) and same(m.E1, m.E2) and same(m.Xt, m.Yt) and same(m.Xc, m.Yc)
 
 
 def _lamina_from_mat1(m, t) -> tuple[Lamina, bool]:

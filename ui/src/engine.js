@@ -426,7 +426,10 @@
         return { ALL: (s1 / X) ** 2 - s1 * s2 / X ** 2 + (s2 / Y) ** 2 + (t / m.S) ** 2 }; }
       case "tsai_wu": { const F1 = 1 / m.Xt - 1 / m.Xc, F2 = 1 / m.Yt - 1 / m.Yc, F11 = 1 / (m.Xt * m.Xc), F22 = 1 / (m.Yt * m.Yc), F66 = 1 / m.S ** 2, F12 = f12 * Math.sqrt(F11 * F22);
         return { ALL: F1 * s1 + F2 * s2 + F11 * s1 * s1 + F22 * s2 * s2 + F66 * t * t + 2 * F12 * s1 * s2 }; }
-      case "hashin": { const ST = STransverse(m);
+      case "hashin": {
+        if (isFabric(m)) { const sh = (t / m.S) ** 2;    // woven fabric: warp and fill both fiber-dominated (Matzenmiller–Lubliner–Taylor)
+          return { FT: s1 >= 0 ? (s1 / m.Xt) ** 2 + sh : 0, FC: s1 < 0 ? (s1 / m.Xc) ** 2 : 0, MT: s2 >= 0 ? (s2 / m.Yt) ** 2 + sh : 0, MC: s2 < 0 ? (s2 / m.Yc) ** 2 : 0 }; }
+        const ST = STransverse(m);
         const mc = (s2 / (2 * ST)) ** 2 + ((m.Yc / (2 * ST)) ** 2 - 1) * s2 / m.Yc + (t / m.S) ** 2;
         return { FT: s1 >= 0 ? (s1 / m.Xt) ** 2 + ha * (t / m.S) ** 2 : 0, FC: s1 < 0 ? (s1 / m.Xc) ** 2 : 0,
                  MT: s2 >= 0 ? (s2 / m.Yt) ** 2 + (t / m.S) ** 2 : 0, MC: s2 < 0 ? mc : 0 }; }
@@ -1006,10 +1009,263 @@
     const cs = res.stations[ci], f = firstPlyFailure(lam, { N: [cs.Nx, 0, cs.Nxy], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha);
     cs.R = f.R; cs.mode = f.critical.length ? f.critical[0].mode : ""; cs.plies = [...new Set(f.critical.map(p => p.ply))].sort((a, b) => a - b);
     res.critical = cs; res.criticalIndex = ci;
+    res.buckling = tubeBuckling(lam, geom, loads, x);
+    res.clamp = tubeClamp(lam, geom, loads);
     return res;
   }
 
-  const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
+  // Buckling of the tube wall (hand method, as tube.py): orthotropic Donnell axial search, NASA SP-8007
+  // knockdowns and moderate-length torsion formula, interaction Rc + Rs^2 = 1 (load factor λ: λRc + (λRs)^2 = 1)
+  function tubeInteraction(Rc, Rs) {
+    if (Rs <= 0) return Rc > 0 ? 1 / Rc : Infinity;
+    return (-Rc + Math.sqrt(Rc * Rc + 4 * Rs * Rs)) / (2 * Rs * Rs);
+  }
+  function tubeBuckling(lam, geom, loads, x = 0, gammaTorsion = 0.67, mMax = 400, nMax = 80) {
+    return bucklingFromStiffness(lam.A, lam.D, lam.h, geom, loads, x, gammaTorsion, mMax, nMax);
+  }
+  function bucklingFromStiffness(A, D, h, geom, loads, x = 0, gammaTorsion = 0.67, mMax = 400, nMax = 80) {
+    const R = tubeRadius(geom.OD, h), L = geom.L, a = inv(A);
+    let Ncr = Infinity, bm = 1, bn = 0;
+    for (let m = 1; m <= mMax; m++) {
+      const al = m * Math.PI / L, al2 = al * al, al4 = al2 * al2;
+      for (let n = 0; n <= nMax; n++) {
+        const be = n / R, be2 = be * be;
+        const Dw = D[0][0] * al4 + 2 * (D[0][1] + 2 * D[2][2]) * al2 * be2 + D[1][1] * be2 * be2;
+        const Am = a[1][1] * al4 + (2 * a[0][1] + a[2][2]) * al2 * be2 + a[0][0] * be2 * be2;
+        const N = (Dw + al4 / (R * R * Am)) / al2;
+        if (N < Ncr) { Ncr = N; bm = m; bn = n; }
+      }
+    }
+    const tEq = Math.pow(D[0][0] * D[1][1] / (A[0][0] * A[1][1]), 0.25), phi = Math.sqrt(R / tEq) / 29.8;
+    const gA = 1 - 0.901 * (1 - Math.exp(-phi)), gB = 1 - 0.731 * (1 - Math.exp(-phi));
+    const Tcr = 21.75 * Math.pow(D[1][1], 0.625) * Math.pow(1 / a[0][0], 0.375) * Math.pow(R, 1.25) / Math.sqrt(L);
+    const NxyCr = gammaTorsion * Tcr / (2 * Math.PI * R * R);
+    const M = Math.abs(loads.V * (L - x)), Na = loads.P / (2 * Math.PI * R), Nb = M / (Math.PI * R * R);
+    let NcAxial, net, Rc;
+    if (loads.P >= 0) { NcAxial = 0; net = Math.max(Nb - Na, 0); Rc = net / (gB * Ncr); }
+    else { NcAxial = -Na; net = Nb - Na; Rc = NcAxial / (gA * Ncr) + Nb / (gB * Ncr); }
+    const NsSide = Math.abs(loads.T) / (2 * Math.PI * R * R) + Math.abs(loads.V) / (Math.PI * R), NsBottom = Math.abs(loads.T) / (2 * Math.PI * R * R);
+    const RsSide = NsSide / NxyCr, RsBottom = NsBottom / NxyCr;
+    return { Ncr, m: bm, n: bn, halfWave: L / bm, phi, gammaAxial: gA, gammaBending: gB, Tcr, gammaTorsion, NxyCr,
+      Z: L * L / (R * h) * Math.sqrt(1 - 0.09), NcAxial, NcBending: Nb, NcNet: Math.max(net, 0), Rc, NsSide, NsBottom, RsSide, RsBottom,
+      loadFactor: tubeInteraction(Rc, RsSide), loadFactorBottom: tubeInteraction(Rc, RsBottom) };
+  }
+  // Rigid-clamp boundary layer at the root (as tube.py clamp_edge): w∞ = εy R, β⁴ = 1/(4R²D11 a22),
+  // Mx(0) = 2β²D11|w∞|, Qx(0) = 4β³D11|w∞|, and the interlaminar shear that Qx drives (S13 = S12 per ply)
+  function tubeClamp(lam, geom, loads, n = 72) {
+    const h = lam.h, R = tubeRadius(geom.OD, h), a = inv(lam.A), D11 = lam.D[0][0];
+    let k = 0, best = -1, eps = 0, th = 0;
+    tubeRunningLoads(geom, loads, h, 0, n).forEach((s, i) => { const e = a[1][0] * s.Nx + a[1][2] * s.Nxy; if (Math.abs(e) > best) { best = Math.abs(e); k = i; eps = e; th = s.theta; } });
+    const w = eps * R, beta = Math.pow(1 / (4 * R * R * D11 * a[1][1]), 0.25);
+    const Mx0 = 2 * beta * beta * D11 * Math.abs(w), Qx0 = 4 * beta ** 3 * D11 * Math.abs(w), per = 16;
+    const pts = interlaminarShear(lam, 1, 0, per);
+    let im = 0; pts.forEach((p, i) => { if (Math.abs(p.txz) > Math.abs(pts[im].txz)) im = i; });
+    let Rmin = Infinity, ply = 1;
+    lam.plies.forEach((p, pi) => {
+      let seg = 0; for (let i = pi * per; i <= (pi + 1) * per; i++) seg = Math.max(seg, Math.abs(pts[i].txz));
+      seg *= Qx0; if (seg > 0 && p.mat.S / seg < Rmin * (1 - 1e-9)) { Rmin = p.mat.S / seg; ply = pi + 1; }
+    });
+    return { beta, decayLength: Math.PI / beta, theta: th, epsY: eps, wInf: w, Mx0, Qx0, tauFactor: Math.abs(pts[im].txz) * h,
+      tauMax: Math.abs(pts[im].txz) * Qx0, zMax: pts[im].z, ply, R: Rmin };
+  }
+
+  // ------------------------------------------------------------------ ply map: a tube with ply drops (as plymap.py)
+  // Each ply covers x0..x1 along the length (root at 0) and th0..th1 around (degrees from the top; th0 > th1 wraps).
+  const plyFullAround = e => e.th1 - e.th0 >= 360 - 1e-9;
+  function plyCoversX(e, x, L) { const x1 = e.x1 == null ? L : e.x1; return (e.x0 <= x && x < x1) || (x === L && x1 >= L && e.x0 < L); }
+  function plyCoversTh(e, th) {
+    if (plyFullAround(e)) return true;
+    const md = v => ((v % 360) + 360) % 360, a = md(e.th0), b = md(e.th1), t = md(th);
+    return a < b ? (a <= t && t < b) : (t >= a || t < b);
+  }
+  const plyArc = e => plyFullAround(e) ? 360 : (((e.th1 - e.th0) % 360) + 360) % 360;
+  function plyMap(lam, geom, extents) {
+    const ext = lam.plies.map((_, k) => Object.assign({ x0: 0, x1: null, th0: 0, th1: 360 }, (extents || [])[k] || {}));
+    return { lam, geom, extents: ext, cache: new Map() };
+  }
+  // extents given for some plies by number ({ 6: {...} }); mirror plies follow when mirror is true
+  function plyMapFrom(lam, geom, byPly, mirror = true) {
+    const n = lam.plies.length, ext = lam.plies.map(() => null);
+    for (const [k, e] of Object.entries(byPly || {})) { ext[+k - 1] = e; if (mirror) ext[n - +k] = e; }
+    return plyMap(lam, geom, ext);
+  }
+  const plyMapMask = (pm, x, th) => pm.extents.map(e => plyCoversX(e, x, pm.geom.L) && plyCoversTh(e, th));
+  function plyMapLocal(pm, mask) {
+    const key = mask.map(v => v ? 1 : 0).join("");
+    if (!pm.cache.has(key)) { const pl = pm.lam.plies.filter((_, k) => mask[k]); pm.cache.set(key, pl.length ? laminate(pl) : null); }
+    return pm.cache.get(key);
+  }
+  function plyMapBreakpoints(pm) {
+    const L = pm.geom.L, xs = new Set([0, L]);
+    pm.extents.forEach(e => { xs.add(Math.min(Math.max(e.x0, 0), L)); xs.add(e.x1 == null ? L : Math.min(Math.max(e.x1, 0), L)); });
+    return [...xs].sort((a, b) => a - b);
+  }
+  function plyMapSection(pm, x, n = 72) {
+    const d = 2 * Math.PI / n, th = [], masks = [], h = [], R = [], k = [], a66 = [];
+    for (let j = 0; j < n; j++) {
+      const t = j * 360 / n, m = plyMapMask(pm, x, t), lam = plyMapLocal(pm, m);
+      if (!lam) throw new Error(`The wall has no plies at x = ${x}`);
+      const a = inv(lam.A);
+      th.push(t); masks.push(m); h.push(lam.h); R.push(pm.geom.OD / 2 - lam.h / 2); k.push(1 / a[0][0]); a66.push(a[2][2]);
+    }
+    let K0 = 0, K1 = 0, K2 = 0, Am = 0;
+    const tr = th.map(t => t * Math.PI / 180), lo = tr.map(t => t - d / 2), hi = tr.map(t => t + d / 2);
+    const I1 = tr.map((_, j) => Math.sin(hi[j]) - Math.sin(lo[j])), I2 = tr.map((_, j) => d / 2 + (Math.sin(2 * hi[j]) - Math.sin(2 * lo[j])) / 4);
+    for (let j = 0; j < n; j++) { K0 += k[j] * R[j] * d; K1 += k[j] * R[j] ** 2 * I1[j]; K2 += k[j] * R[j] ** 3 * I2[j]; Am += 0.5 * R[j] ** 2 * d; }
+    const det = K0 * K2 - K1 * K1, de0 = K1 / det, dk = -K0 / det;          // K⁻¹ [0; −1]
+    const half = tr.map((t, j) => k[j] * R[j] * (de0 * d / 2 + dk * R[j] * (Math.sin(t) - Math.sin(lo[j]))));
+    const full = tr.map((_, j) => k[j] * R[j] * (de0 * d + dk * R[j] * I1[j]));
+    const cum = new Array(n).fill(0);
+    let acc = k[0] * R[0] * (de0 * d / 2 + dk * R[0] * (Math.sin(hi[0]) - Math.sin(tr[0])));
+    for (let j = 1; j < n; j++) { cum[j] = acc + half[j]; acc += full[j]; }
+    let sq = 0, s2 = 0; for (let j = 0; j < n; j++) { sq += -cum[j] * R[j] ** 2; s2 += R[j] ** 2; }
+    const q0 = -sq / s2, qUnit = cum.map(c => -c + q0);
+    return { x, theta: th, masks, h, R, k, a66, K: [[K0, K1], [K1, K2]], Am, qUnit };
+  }
+  function plyMapLoads(pm, loads, x, n = 72, sec) {
+    const s = sec || plyMapSection(pm, x, n), M = loads.V * (pm.geom.L - x);
+    const [[K0, K1], [, K2]] = s.K, det = K0 * K2 - K1 * K1;
+    const e0 = (K2 * loads.P - K1 * M) / det, kap = (K0 * M - K1 * loads.P) / det;
+    const Nx = s.theta.map((t, j) => s.k[j] * (e0 + kap * s.R[j] * Math.cos(t * Math.PI / 180)));
+    const Nxy = s.qUnit.map(q => loads.T / (2 * s.Am) + loads.V * q);
+    return { theta: s.theta, Nx, Nxy, section: s };
+  }
+  function plyMapStations(pm, nx = 37) {
+    const L = pm.geom.L, xs = new Set();
+    for (let i = 0; i < nx; i++) xs.add(nx === 1 ? 0 : i === nx - 1 ? L : L * i / (nx - 1));
+    for (const b of plyMapBreakpoints(pm)) if (b > 0 && b < L) { xs.add(b); xs.add(b - 1e-6 * L); }
+    return [...xs].sort((a, b) => a - b);
+  }
+
+  // R at one point of a ply map, by superposition: the residual and the responses to unit Nx and Nxy are solved once
+  // per local laminate (same arithmetic as fastFirstPlyFailure, which solves the laminate at every point)
+  function plyMapPointR(pm, mask, a, b, dT, dC, st) {
+    const lam = plyMapLocal(pm, mask);
+    let u = pm.unit && pm.unit.get(lam);
+    if (!pm.unit) pm.unit = new Map();
+    if (!u || u.dT !== dT || u.dC !== dC) {
+      u = { dT, dC, r0: solve(lam, [0, 0, 0], [0, 0, 0], dT, dC), rx: solve(lam, [1, 0, 0], [0, 0, 0], 0, 0), rs: solve(lam, [0, 0, 1], [0, 0, 0], 0, 0) };
+      pm.unit.set(lam, u);
+    }
+    let R = Infinity;
+    const seen = new Map();
+    lam.plies.forEach((p, k) => {
+      const m = p.mat;
+      for (const j of [0, 2]) {
+        const s1 = add(scl(u.rx.plies[k].stress_12[j], a), scl(u.rs.plies[k].stress_12[j], b));
+        const e1 = add(scl(u.rx.plies[k].strain_12[j], a), scl(u.rs.plies[k].strain_12[j], b));
+        const s0 = u.r0.plies[k].stress_12[j], e0 = u.r0.plies[k].strain_12[j];
+        const ratio = Math.max(Math.abs(s1[0]) / Math.min(m.Xt, m.Xc), Math.abs(s1[1]) / Math.min(m.Yt, m.Yc), Math.abs(s1[2]) / m.S);
+        const cap = ratio > 0 ? 1e4 / ratio : Infinity;
+        if (!isFinite(cap)) { if (failureIndex(st.criterion, s0, e0, m, EMPTY, st.f12, st.hashin_alpha) >= 1) R = 0; continue; }
+        const key = [s0, s1, e0, e1].map(v => v.map(x => x.toPrecision(13)).join(",")).join(";");
+        let mk = seen.get(m); if (!mk) { mk = new Map(); seen.set(m, mk); }
+        if (mk.has(key)) continue;
+        const Rk = fastStrengthRatio(st.criterion, s0, s1, e0, e1, m, st.f12, st.hashin_alpha, cap);
+        mk.set(key, Rk); R = Math.min(R, Rk);
+      }
+    });
+    return R;
+  }
+  function plyMapStrength(pm, loads, settings, dT = 0, dC = 0, nx = 37, n = 72, xs) {
+    const st = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    xs = xs || plyMapStations(pm, nx);
+    const R = [], points = [], memo = new Map();
+    let crit = null;
+    for (const x of xs) {
+      const { theta, Nx, Nxy, section: s } = plyMapLoads(pm, loads, x, n), row = [];
+      for (let j = 0; j < n; j++) {
+        const mask = s.masks[j], a = Nx[j], b = Nxy[j], idx = []; mask.forEach((v, q) => { if (v) idx.push(q + 1); });
+        let Rf = Infinity;
+        if (a !== 0 || b !== 0) {
+          const key = mask.map(v => v ? 1 : 0).join("") + "|" + a.toPrecision(12) + "|" + b.toPrecision(12);
+          if (!memo.has(key)) memo.set(key, plyMapPointR(pm, mask, a, b, dT, dC, st));
+          Rf = memo.get(key);
+        }
+        const p = { x, theta: theta[j], Nx: a, Nxy: b, R: Rf, mode: "", plies: [], nPlies: idx.length, h: s.h[j], present: idx };
+        row.push(Rf); points.push(p);
+        if (!crit || Rf < crit.R) crit = p;
+      }
+      R.push(row);
+    }
+    // the critical point is confirmed with the standard solver for its mode and plies (as checkTube)
+    if (crit && isFinite(crit.R)) {
+      const f = firstPlyFailure(plyMapLocal(pm, plyMapMask(pm, crit.x, crit.theta)), { N: [crit.Nx, 0, crit.Nxy], M: [0, 0, 0], dT, dC }, st.criterion, st.f12, st.hashin_alpha);
+      crit.R = f.R; crit.mode = f.critical.length ? f.critical[0].mode : "";
+      crit.plies = [...new Set(f.critical.map(p => crit.present[p.ply - 1]))].sort((a, b) => a - b);
+    }
+    return { criterion: st.criterion, xs, theta: Array.from({ length: n }, (_, j) => j * 360 / n), R, points, critical: crit };
+  }
+  function plyMapStiffness(pm, loads, n = 72) {
+    const L = pm.geom.L, bp = plyMapBreakpoints(pm), d = 2 * Math.PI / n;
+    let wb = 0, ws = 0, phi = 0, ext = 0, EI0 = null, GJ0 = null;
+    for (let i = 0; i + 1 < bp.length; i++) {
+      const x0 = bp[i], x1 = bp[i + 1]; if (x1 <= x0) continue;
+      const s = plyMapSection(pm, 0.5 * (x0 + x1), n), [[K0, K1], [, K2]] = s.K, det = K0 * K2 - K1 * K1;
+      const S00 = K2 / det, S01 = -K1 / det, S11 = K0 / det;
+      let ca = 0, gs = 0; for (let j = 0; j < n; j++) { ca += s.a66[j] * s.R[j] * d; gs += s.qUnit[j] ** 2 * s.a66[j] * s.R[j] * d; }
+      const GJ = 4 * s.Am ** 2 / ca, u0 = L - x1, u1 = L - x0;
+      wb += S01 * loads.P * (u1 ** 2 - u0 ** 2) / 2 + S11 * loads.V * (u1 ** 3 - u0 ** 3) / 3;
+      ws += loads.V * gs * (x1 - x0); phi += loads.T / GJ * (x1 - x0);
+      ext += S00 * loads.P * (x1 - x0) + S01 * loads.V * (u1 ** 2 - u0 ** 2) / 2;
+      if (x0 === 0) { EI0 = 1 / S11; GJ0 = GJ; }
+    }
+    return { tipDeflection: wb + ws, tipDeflectionBending: wb, tipTwistDeg: phi * 180 / Math.PI, stretch: ext, EIRoot: EI0, GJRoot: GJ0 };
+  }
+  function plyMapBuckling(pm, loads, n = 72, nx = 13) {
+    const rows = [], srows = [];
+    for (const x of plyMapStations(pm, nx)) {
+      let best = null; const A = zeros(3, 3), D = zeros(3, 3); let h = 0;
+      for (let j = 0; j < n; j++) {
+        const lam = plyMapLocal(pm, plyMapMask(pm, x, j * 360 / n));
+        if (!best || lam.D[1][1] < best.D[1][1] || (lam.D[1][1] === best.D[1][1] && lam.h < best.h)) best = lam;
+        for (let p = 0; p < 3; p++) for (let q = 0; q < 3; q++) { A[p][q] += lam.A[p][q] / n; D[p][q] += lam.D[p][q] / n; }
+        h += lam.h / n;
+      }
+      const b = tubeBuckling(best, pm.geom, loads, x), bs = bucklingFromStiffness(A, D, h, pm.geom, loads, x);
+      rows.push({ x, loadFactor: b.loadFactor, loadFactorBottom: b.loadFactorBottom, plies: best.plies.length });
+      srows.push({ x, loadFactor: bs.loadFactor, loadFactorBottom: bs.loadFactorBottom, h });
+    }
+    let w = rows[0]; rows.forEach(r => { if (r.loadFactor < w.loadFactor) w = r; });
+    let sw = srows[0]; srows.forEach(r => { if (r.loadFactor < sw.loadFactor) sw = r; });
+    return { loadFactor: w.loadFactor, loadFactorBottom: Math.min(...rows.map(r => r.loadFactorBottom)), x: w.x, plies: w.plies, byStation: rows,
+             smeared: sw.loadFactor, smearedBottom: Math.min(...srows.map(r => r.loadFactorBottom)), smearedX: sw.x, smearedByStation: srows };
+  }
+  // area of each ply (mm²) at its own radius: OD less the plies above it that cover the middle of its extent
+  function plyMapAreas(pm) {
+    const L = pm.geom.L, OD = pm.geom.OD, plies = pm.lam.plies, ext = pm.extents;
+    return plies.map((p, k) => {
+      const e = ext[k], x1 = e.x1 == null ? L : Math.min(e.x1, L);
+      const xm = 0.5 * (Math.max(e.x0, 0) + x1), tm = (((e.th0 + 0.5 * plyArc(e)) % 360) + 360) % 360;
+      let depth = 0;
+      for (let j = 0; j < k; j++) if (plyCoversX(ext[j], xm, L) && plyCoversTh(ext[j], tm)) depth += plies[j].t;
+      const Rk = OD / 2 - depth - p.t / 2;
+      return Math.max(x1 - Math.max(e.x0, 0), 0) * plyArc(e) * Math.PI / 180 * Rk;
+    });
+  }
+  // mass in grams (lengths in mm, density in g/cm³)
+  const plyMapWeight = (pm, rho0 = 1.6) => plyMapAreas(pm).reduce((m, A, k) => m + (pm.lam.plies[k].mat.density || rho0) * 1e-3 * A * pm.lam.plies[k].t, 0);
+  function plyMapRegions(pm, n = 72, nx = 145) {
+    const out = new Map(), L = pm.geom.L; let tot = 0;
+    for (let i = 0; i < nx; i++) {
+      const x = i === nx - 1 ? L : L * i / (nx - 1);
+      for (let j = 0; j < n; j++) {
+        const m = plyMapMask(pm, x, j * 360 / n), key = m.map(v => v ? 1 : 0).join("");
+        let r = out.get(key); if (!r) out.set(key, r = { mask: m, count: 0, x: [x, x], theta: new Set() });
+        r.count++; r.x[0] = Math.min(r.x[0], x); r.x[1] = Math.max(r.x[1], x); r.theta.add(j * 360 / n); tot++;
+      }
+    }
+    return [...out.values()].map(r => { const lam = plyMapLocal(pm, r.mask);
+      return { plies: r.mask.map((v, k) => v ? k + 1 : 0).filter(Boolean), n: r.mask.filter(Boolean).length, h: lam ? lam.h : 0,
+               xRange: r.x, theta: [...r.theta].sort((a, b) => a - b), fraction: r.count / tot }; }).sort((a, b) => b.n - a.n);
+  }
+  function plyMapDropTable(pm) {
+    const L = pm.geom.L, md = v => ((v % 360) + 360) % 360;
+    return pm.lam.plies.map((p, k) => { const e = pm.extents[k], x1 = e.x1 == null ? L : e.x1, full = plyFullAround(e);
+      return { ply: k + 1, angle: p.angle, tag: p.tag || "A", x0: e.x0, x1, th0: md(e.th0), th1: full ? e.th1 : md(e.th1), full: e.x0 <= 0 && x1 >= L && full }; });
+  }
+
+  const LL = { tubeRunningLoads, tubeStationLoads, checkTube, tubeBuckling, tubeClamp, plyMap, plyMapFrom, plyMapMask, plyMapLocal, plyMapBreakpoints, plyMapSection, plyMapLoads, plyMapStations, plyMapStrength, plyMapPointR, plyMapStiffness, bucklingFromStiffness, plyMapBuckling, plyMapAreas, plyMapWeight, plyMapRegions, plyMapDropTable, plyCoversX, plyCoversTh, plyArc, tubeRadius, lightestLayupSteps, fastStrengthRatio, fastFirstPlyFailure, compactNotation, laminateFamily, propertyEstimates, stackingOrderSearch, lightestLayup, D_TERMS, LIBRARY, materialFromRecord, materialToRecord, isFabric, modeLabel, modeEffect, parseLayupTagged, Qmat, strainAllowables, degraded, parseLayup, formatLayup, fmtAngle, LayupError, Tsig, Teps,
     makePly, laminate, fromNotation, solve, freeStrainResultants, engineeringConstants, thermalExpansion, moistureExpansion,
     arealWeight, rotated, classify, CRITERIA, CRITERION_NAMES, MODES, MODE_NAMES, MODE_EFFECTS, modeIndices, failureIndex, governingMode,
     plyStrengths, firstPlyFailure, criteriaComparison, progressiveFailure, stateAt, failureEnvelope, interlaminarShear,

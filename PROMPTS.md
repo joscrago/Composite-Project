@@ -386,6 +386,49 @@ The rebuilt slider has:
 
 ---
 
+## Session 13 (2026-12-06): A mixed tape/cloth tube, with buckling in the software
+
+**Prompts (verbatim):**
+> for this project, were the calculations you made combining the cloth and tape plies or were they independently solved?
+
+> lets work on this right now. I believe the project implies a mixed ply solution and we should be able to test this solution in the software and in the hand calculations
+
+**Delivered:**
+- Tape and cloth in every tube path: `crago-cla tube --mat`, the app's tube tool, and the shell tube model (`tube_bdf(materials=...)` writes one MAT8 per material with each ply's own thickness). `crago-cla parse` counts cloth in both directions when given `-m`/`--mat`.
+- Buckling in the tube module (Python and browser): orthotropic Donnell axial search, NASA SP-8007 knockdowns and torsion formula, interaction R_c + R_s² = 1, with both shear readings; and the rigid-clamp root edge (Qx(0) and the interlaminar shear it drives). Shown in the tube tool, the CLI and the tube .f06.
+- A fix: Hashin now checks woven fabric with the same fiber-mode form in warp and fill (Matzenmiller–Lubliner–Taylor, as LS-DYNA MAT_058). Before, the fill got the tape's matrix formulas, so a balanced cloth gave different R for +T and −T. A balanced MAT8 in a shell model is read as fabric.
+- The design-project mixed wall `[0_4@B/45@B/0_2/45@B/0_4/45@B/0_2]s` (30 plies, 9.75 lb) as an app example, and `examples/design_project_hand_calcs_mixed.py`, an independent NumPy hand calculation of every step.
+- A second tab in the design doc with the full mixed-ply solution (Steps M1–M16, sensitivity, manufacturing, walkthrough).
+
+**How I verified it:**
+- Buckling and the root edge reproduce the all-tape hand numbers exactly (λ = 1.431 / 1.722, 1.510 / 1.812; Qx(0) = 350 lb/in, 2,856 psi) and the isotropic classical load; the hand-calculation script matches the software to every printed digit on the mixed wall.
+- 193 Python tests; 19,556 engine and 13,935 FE cross-checks (three tape/cloth tubes and a tape/cloth shell deck added), 0 failures.
+- The shell model on the mixed wall: displacements equal to beam theory, R within 5–8 % away from the root.
+
+**Pushback and lessons:**
+- The reversed-torque test is what exposed the fabric Hashin bug: a symmetry check is cheap and catches real modeling errors.
+- Checking all five criteria changed the recommendation's framing: Tsai–Wu and Tsai–Hill give 1.12 and 1.04 on the cloth (their interaction term assumes Y = Z), so the class's criterion for cloth is now an open decision, with a 36-ply wall that passes all five.
+- The shell model's wall-twist knockdown is larger for the mixed wall, which moved the recommendation from 28 to 30 plies.
+
+---
+
+## Session 14 (2026-12-07): Ply drops on a flattened tube, MATLAB, and the final report
+
+> this project deliverables contain a final summary report and the corresponding matlab code and ply drop layup diagrams ... I would like to find a way to make the tube a 2D flattened drawing, where the ply drops can be drawn and modelled based on the stress concentrations during each load case.
+
+**What was built:**
+- A ply map (Python, app engine, CLI and an app tool): rectangular ply extents on the flattened tube, a tailored-section beam theory, strength maps, two buckling readings, weights, regions and drop tables.
+- Ply solutions for every load case, including drops for bending and both combined walls, searched with the app engine and simplified to few ply pieces.
+- `matlab/design_project/`: an independent MATLAB/Octave implementation, checked against the app on every design (145 strength checks, largest difference 1.3e-7).
+- The final report (Word, AE 521 format) with drop tables, critical border sketches, 3-D ply solutions, sensitivity, weight, manufacturing and cost.
+
+**Pushback and lessons:**
+- Dropping plies on only one band at the root failed: each band ply must stay where its own band is loaded, so a layer becomes separate top, bottom and side pieces.
+- The weakest-wall buckling rule rejected every partial drop; the averaged-wall reading was added as the design value, with the weakest wall kept as a lower bound.
+- Python strength maps were too slow for 30 runs of a 44-piece wall; the cross-validated JavaScript engine did the design runs in 20 s.
+
+---
+
 ## Session template
 
 **Goal:**

@@ -91,6 +91,48 @@ for (const L of REF.lightest) {
   r.passing.forEach((c, i) => close(c.R, L.R[i], 1e-7, 0, `${tag} R${i}`));
   for (const [n, R] of Object.entries(L.best_by_count)) close(r.bestByCount[n] ? r.bestByCount[n].R : NaN, R, 1e-6, 0, `${tag} best@${n}`);
 }
+
+// ---- ply maps (plymap.py)
+for (const P of REF.plymaps || []) {
+  const tagged = {}; if (P.materials) for (const [k, v] of Object.entries(P.materials)) tagged[k] = LL.LIBRARY[v];
+  const lam = LL.fromNotation(P.layup, LL.LIBRARY[P.material], null, tagged);
+  const ext = {}; for (const [k, v] of Object.entries(P.extents)) ext[k] = Object.assign({ x0: 0, x1: null, th0: 0, th1: 360 }, v);
+  const pm = LL.plyMapFrom(lam, { OD: P.geom[0], L: P.geom[1] }, ext);
+  const ld = { T: P.loads[0], P: P.loads[1], V: P.loads[2] }, tag = `plymap ${P.name}`;
+  for (const S of P.sections) {
+    const s = LL.plyMapSection(pm, S.x);
+    for (const f of ["h", "R", "k", "a66"]) s[f].forEach((v, j) => close(v, S[f][j], 1e-10, 0, `${tag} section x=${S.x.toFixed(1)} ${f}[${j}]`));
+    s.qUnit.forEach((v, j) => close(v, S.q_unit[j], 1e-8, Math.max(...S.q_unit.map(Math.abs)), `${tag} section q[${j}]`));
+    [0, 1].forEach(i => [0, 1].forEach(j => close(s.K[i][j], S.K[i][j], 1e-10, Math.abs(S.K[0][0]) * P.geom[0] ** (i + j), `${tag} K${i}${j}`)));   // K01 is round-off around 0 when the section is symmetric
+    close(s.Am, S.Am, 1e-12, 0, `${tag} Am`);
+  }
+  const m = LL.plyMapStrength(pm, ld, { criterion: P.criterion }, P.dT, 0, P.nx);
+  same(m.xs.length, P.xs.length, `${tag} stations`);
+  m.xs.forEach((x, i) => { close(x, P.xs[i], 1e-12, P.geom[1], `${tag} x${i}`); m.R[i].forEach((r, j) => close(r, P.R[i][j], 1e-6, 0, `${tag} R[${i}][${j}]`)); });   // grid R uses the fast strength path, as tube stations do;
+  close(m.critical.R, P.critical.R, 1e-9, 0, `${tag} critical R`); same(m.critical.mode, P.critical.mode, `${tag} critical mode`);
+  same(m.critical.plies, P.critical.plies, `${tag} critical plies`); close(m.critical.x, P.critical.x, 1e-12, P.geom[1], `${tag} critical x`);
+  same(m.critical.theta, P.critical.theta, `${tag} critical theta`);
+  const sk = LL.plyMapStiffness(pm, ld);
+  close(sk.tipDeflection, P.stiffness.tip_deflection, 1e-10, 0, `${tag} tip`); close(sk.tipDeflectionBending, P.stiffness.tip_deflection_bending, 1e-10, 0, `${tag} tip bending`);
+  close(sk.tipTwistDeg, P.stiffness.tip_twist_deg, 1e-10, 0, `${tag} twist`); close(sk.stretch, P.stiffness.stretch, 1e-10, 1e-9, `${tag} stretch`);
+  close(sk.EIRoot, P.stiffness.EI_root, 1e-10, 0, `${tag} EI`); close(sk.GJRoot, P.stiffness.GJ_root, 1e-10, 0, `${tag} GJ`);
+  const bk = LL.plyMapBuckling(pm, ld);
+  close(bk.loadFactor, P.buckling.load_factor, 1e-9, 0, `${tag} buckling`); close(bk.loadFactorBottom, P.buckling.load_factor_bottom, 1e-9, 0, `${tag} buckling bottom`);
+  same(bk.plies, P.buckling.plies, `${tag} buckling plies`);
+  close(bk.smeared, P.buckling.smeared, 1e-9, 0, `${tag} smeared buckling`); close(bk.smearedBottom, P.buckling.smeared_bottom, 1e-9, 0, `${tag} smeared bottom`);
+  bk.smearedByStation.forEach((r, i) => { close(r.loadFactor, P.buckling.smeared_by_station[i][1], 1e-9, 0, `${tag} smeared ${i}`); close(r.h, P.buckling.smeared_by_station[i][3], 1e-12, 0, `${tag} smeared h ${i}`); });
+  bk.byStation.forEach((r, i) => { close(r.x, P.buckling.by_station[i][0], 1e-12, P.geom[1], `${tag} bk x${i}`); close(r.loadFactor, P.buckling.by_station[i][1], 1e-9, 0, `${tag} bk ${i}`); same(r.plies, P.buckling.by_station[i][3], `${tag} bk plies ${i}`); });
+  close(LL.plyMapWeight(pm), P.weight, 1e-12, 0, `${tag} weight`);
+  LL.plyMapAreas(pm).forEach((a, i) => close(a, P.areas[i], 1e-12, 1, `${tag} area ${i + 1}`));
+  const rg = LL.plyMapRegions(pm); same(rg.length, P.regions.length, `${tag} regions`);
+  rg.forEach((r, i) => { const Q = P.regions.find(q => JSON.stringify(q.plies) === JSON.stringify(r.plies));
+    if (!Q) { checks++; fails++; console.log("FAIL", tag, "region", r.plies); return; }
+    close(r.h, Q.h, 1e-12, 0, `${tag} region h`); close(r.fraction, Q.fraction, 1e-12, 0, `${tag} region fraction`);
+    same(r.theta, Q.theta, `${tag} region theta`); close(r.xRange[0], Q.x_range[0], 1e-12, 1, `${tag} region x0`); close(r.xRange[1], Q.x_range[1], 1e-12, 1, `${tag} region x1`); });
+  LL.plyMapDropTable(pm).forEach((r, i) => { const Q = P.drop_table[i];
+    same([r.ply, r.tag, r.full], [Q.ply, Q.tag, Q.full], `${tag} drop row ${i + 1}`); close(r.angle, Q.angle, 1e-12, 1, `${tag} drop angle`);
+    for (const f of ["x0", "x1", "th0", "th1"]) close(r[f], Q[f], 1e-12, 1, `${tag} drop ${f} ${i + 1}`); });
+}
 // ---- tube
 for (const T of REF.tube) {
   const tagged = {}; if (T.materials) for (const [k, v] of Object.entries(T.materials)) tagged[k] = LL.LIBRARY[v];
@@ -102,6 +144,16 @@ for (const T of REF.tube) {
   const nmax = Math.max(...T.Nx.map(Math.abs), ...T.Nxy.map(Math.abs));
   r.stations.forEach((s, i) => { close(s.Nx, T.Nx[i], 1e-12, nmax, `${tag} Nx${i}`); close(s.Nxy, T.Nxy[i], 1e-12, nmax, `${tag} Nxy${i}`); close(s.R, T.R[i], 1e-6, 0, `${tag} R${i}`); });
   same(r.critical.theta, T.crit_theta, `${tag} critical theta`); close(r.critical.R, T.crit_R, 1e-7, 0, `${tag} critical R`); same(r.critical.mode, T.crit_mode, `${tag} critical mode`);
+  // buckling and the rigid-clamp root edge (tube.py tube_buckling / clamp_edge)
+  const camel = k => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), BK = { T_cr: "Tcr", Nxy_cr: "NxyCr" };
+  for (const [k, v] of Object.entries(T.buckling)) {
+    const jk = BK[k] || camel(k), got = r.buckling[jk];
+    if (["m", "n"].includes(k)) same(got, v, `${tag} buckling ${k}`); else close(got, v, 1e-9, 0, `${tag} buckling ${k}`);
+  }
+  for (const [k, v] of Object.entries(T.clamp)) {
+    const jk = { w_inf: "wInf", eps_y: "epsY", Mx0: "Mx0", Qx0: "Qx0" }[k] || camel(k), got = r.clamp[jk];
+    if (["ply", "theta"].includes(k)) same(got, v, `${tag} clamp ${k}`); else close(got, v, 1e-9, k === "z_max" ? T.radius : 0, `${tag} clamp ${k}`);
+  }
 }
 {
   const IN = 25.4, LB = 4.4482216152605, m = LL.LIBRARY["AS4/3501-6 tape (AE project)"];
