@@ -11,7 +11,7 @@
   const MAT_DEFAULT_COLORS = { A: "#2d6fb8", B: "#c8613a", C: "#1c9a80", D: "#b8841a" };
   const SET_DEFAULTS = { theme: "light", sheet: "white", density: "comfortable", text: "m", sig: "auto", notation: "auto",
     plyColor: "hatch", palette: "color", lw: "medium", grid: "on", side: "left", sidebarW: 316, sidebar: "on", strip: "on", titleblock: "on",
-    view: "section", splash: "on", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
+    view: "section", splash: "on", flash: "on", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
   function loadSettings() {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}; } catch (e) { o = {}; }
@@ -26,6 +26,7 @@
     const r = document.documentElement, d = r.dataset;
     d.theme = settings.theme; d.sheet = settings.sheet; d.density = settings.density; d.text = settings.text;
     d.lw = settings.lw; d.grid = settings.grid; d.palette = settings.palette; d.strip = settings.strip; d.titleblock = settings.titleblock;
+    d.flash = settings.flash;
     r.style.setProperty("--sidebar", Math.round(Math.min(560, Math.max(240, settings.sidebarW))) + "px");
     TAGS.forEach(t => r.style.setProperty("--m" + t, settings.matColors[t] || MAT_DEFAULT_COLORS[t]));
     const app = document.getElementById("app");
@@ -2843,7 +2844,8 @@
       ["splash", "Startup screen", [["on", "Shown"], ["off", "Off"]]]]],
     ["Numbers", [
       ["sig", "Significant figures", [["auto", "Auto"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"]]],
-      ["notation", "Notation", [["auto", "Auto"], ["fixed", "Fixed"], ["sci", "Scientific"], ["eng", "Engineering"]]]]],
+      ["notation", "Notation", [["auto", "Auto"], ["fixed", "Fixed"], ["sci", "Scientific"], ["eng", "Engineering"]]],
+      ["flash", "Changed values", [["on", "Highlighted"], ["off", "Not highlighted"]]]]],
     ["Plots and drawings", [
       ["plyColor", "Ply colors", [["hatch", "Hatching only"], ["angle", "By fiber angle"], ["material", "By material"]]],
       ["palette", "Chart lines", [["color", "Color"], ["mono", "Black, dashed"]]],
@@ -2986,6 +2988,98 @@
     splash.addEventListener("click", go); window.addEventListener("keydown", go, true);
   }
 
+  // ------------------------------------------------------------------ changed values: flash what a new calculation changed
+  // Every result the page shows (table cells, the key figures, the readout, tool results, the layup summary) is
+  // remembered by a stable key with the "edit epoch" it was last confirmed in. An edit (typing in an input, a select,
+  // a sidebar button) starts a new epoch; when the page settles afterwards, each value whose text differs from what was
+  // shown before that edit gets a short wash and a "Previous: …" tooltip. Values first seen after a tab switch are
+  // compared with what that tab showed the last time it was open, so switching tabs after an edit shows what changed
+  // there too. Display-only actions (units, number format, the load-path scrubber, the replay, picking an event) start
+  // no epoch, so they never flash. Settles that come before an edit's results are on screen (the app touches the page as
+  // you type and re-analyses a moment later; the FE tool keeps the old results up while its solver runs) must not
+  // confirm old values as current, so an unchanged value keeps its old epoch until the closing pass, which runs 700 ms
+  // after the last edit and waits while a tool reports progress.
+  const changed = { base: new Map(), epoch: 0, timer: null, forced: null, live: null, since: 0 };
+  const CHANGED_SEL = ["main td", "main .kf-value", "main .kf-sub", "#readout", "#readout-load", "#narrative b", "main .ev-r",
+    "main .ev-title b", "main p > b", "main li > b", "main dd", "#layup-status b", "#dt-readout"].join(",");
+  const QUIET_INPUTS = "#scrubber, #example, dialog *, .seg *";
+  const normText = el => el.textContent.replace(/\s+/g, " ").trim();
+  function changedKey(el, cache) {
+    const anchor = el.parentElement ? el.parentElement.closest("[id]") : null, aid = el.id || (anchor ? anchor.id : "page");
+    if (el.classList.contains("kf-value") || el.classList.contains("kf-sub")) {
+      const lab = el.parentElement && el.parentElement.querySelector(".kf-label");
+      return `${aid}|kf|${lab ? normText(lab) : "?"}|${el.classList.contains("kf-value") ? "value" : "sub"}`;
+    }
+    const cell = el.closest("td");
+    if (cell) {
+      const tr = cell.parentElement, table = cell.closest("table");
+      if (!cache.rows.has(tr)) {   // label every row of this table once: first-cell text, repeats told apart by order
+        const seen = new Map();
+        for (const r of table.rows) { const f = r.cells[0] ? normText(r.cells[0]) : "", c = seen.get(f) || 0; seen.set(f, c + 1); cache.rows.set(r, `${f}#${c}`); }
+        const scope = anchor || document.body;
+        cache.tables.set(table, [...scope.querySelectorAll("table")].indexOf(table));
+      }
+      return `${aid}|t${cache.tables.get(table)}|${cache.rows.get(tr)}|c${cell.cellIndex}${cell === el ? "" : "|" + el.tagName}`;
+    }
+    if (el.id) return el.id;
+    const same = anchor ? [...anchor.querySelectorAll(el.tagName)] : [];
+    return `${aid}|${el.tagName}|${same.indexOf(el)}`;
+  }
+  function changedSettle(closing) {
+    changed.timer = null;
+    const on = settings.flash !== "off", ep = changed.epoch, cache = { rows: new Map(), tables: new Map() };
+    let n = 0;
+    document.querySelectorAll(CHANGED_SEL).forEach(el => {
+      if (el.closest(".tooltip, svg, thead")) return;
+      if (el.tagName !== "TD" && el.parentElement && el.parentElement.closest("td")) return;   // the cell itself is tracked
+      const k = changedKey(el, cache), t = normText(el), prev = changed.base.get(k);
+      if (el.dataset.claWas && el.dataset.claWas !== String(ep)) { el.removeAttribute("title"); delete el.dataset.claWas; }
+      if (prev && prev.t === t && !closing) return;   // unchanged so far: keep the epoch it was confirmed in
+      if (on && prev && prev.e < ep && prev.t !== t && t) {
+        flashEl(el);
+        if (!el.hasAttribute("title") || el.dataset.claWas) { el.title = `Previous: ${prev.t}`; el.dataset.claWas = String(ep); }
+        n++;
+      }
+      changed.base.set(k, { t, e: ep });
+    });
+    if (n && changed.live) changed.live.textContent = `${n} ${n === 1 ? "value" : "values"} changed`;
+  }
+  function flashEl(el) {   // start the CSS fade (styles.css, .cla-changed) and drop the class when it is over
+    if (el.classList.contains("cla-changed")) { el.classList.remove("cla-changed"); void el.offsetWidth; }   // restart (rare)
+    el.classList.add("cla-changed");
+    clearTimeout(el._claT); el._claT = setTimeout(() => el.classList.remove("cla-changed"), 2700);
+  }
+  function changedSoon(ms = 60) { clearTimeout(changed.timer); changed.timer = setTimeout(changedSettle, ms); }
+  function changedClose() {   // confirm everything on screen as current, once no tool is still working on the edit
+    const busy = document.querySelector(".tool-progress:not(:empty), .computing");
+    if (busy && performance.now() - changed.since < 30000) { changed.forced = setTimeout(changedClose, 400); return; }
+    changedSettle(true);
+  }
+  function changedEdit() {
+    changed.epoch++; changed.since = performance.now();
+    clearTimeout(changed.forced);   // an edit that changes nothing on screen still closes its epoch
+    changed.forced = setTimeout(changedClose, 700);
+  }
+  function watchChanges() {
+    changed.live = document.createElement("div");
+    changed.live.className = "sr-only"; changed.live.setAttribute("aria-live", "polite");
+    document.body.appendChild(changed.live);
+    const onEdit = e => {
+      const t = e.target;
+      if (!t || !t.closest || t.closest(QUIET_INPUTS)) return;
+      if (t.matches("input, select, textarea")) changedEdit();
+    };
+    document.addEventListener("input", onEdit, true);
+    document.addEventListener("change", onEdit, true);
+    document.addEventListener("click", e => {   // ply buttons, remove/clear, material changes: every sidebar button edits the model
+      const b = e.target.closest && e.target.closest("button");
+      if (b && (b.closest("aside.sidebar") || b.id === "md-apply") && !b.closest(".grp-toggle, .seg")) changedEdit();
+    }, true);
+    new MutationObserver(recs => {
+      if (recs.some(r => { const n = r.target.nodeType === 1 ? r.target : r.target.parentElement; return n && !n.closest(".tooltip") && n !== changed.live; })) changedSoon();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
   function init() {
     const h = /#s=([\w-]+)/.exec(location.hash);
     if (h) { const s = upgradeState(decodeState(h[1])); if (s) state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), s); }
@@ -2994,7 +3088,7 @@
     registerServiceWorker();
     const steps = [
       ["Loading material library", () => { applySettings(); buildSidebar(); }],
-      ["Setting up the inputs", () => { renderInputs(); wire(); }],
+      ["Setting up the inputs", () => { renderInputs(); wire(); watchChanges(); }],
       ["Running the analysis", () => run()],
     ];
     if (!splashOn()) { steps.forEach(([, f]) => f()); return; }

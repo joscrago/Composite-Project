@@ -32,6 +32,7 @@ Open `ui/crago-cla.html` in any browser; nothing to install. The same page is bu
 - **Section view.** The laminate is drawn as a section through its thickness, to scale. Hatching shows each ply's fiber angle, with dots for 90° fibers seen end-on. Matrix cracks and fiber breaks are marked in red. The section also has a thickness dimension and a dash-dot mid-plane line. An exploded isometric stack is one click away.
 - **Notes column.** Next to the drawing are the load factor, a table of failure events in the style of a revision block (each event marked with a numbered delta), and the load-path slider drawn as a drafting scale.
 - **Title block.** It carries the mark and records the laminate, materials, criterion, ΔT, ply count, thickness, load factor, units, date and version. Printing always produces the light drawing sheet.
+- **Changed values.** After any edit (a load, a temperature, the layup, a tool input), every result whose value changed gets a short highlighter mark that fades, and hovering it shows the previous value until the next edit. Switching to another tab after an edit marks what changed there since you last looked; changing units or number format, scrubbing the load path or replaying the cascade marks nothing. Settings → Numbers → Changed values turns it off.
 - **Startup screen.** While the app loads, the C·L·A monogram draws itself in on a graphite screen. A click or any key skips it, and Settings → Startup screen turns it off.
 
 **Settings** (saved in the browser):

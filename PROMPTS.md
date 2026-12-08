@@ -384,6 +384,33 @@ The rebuilt slider has:
 - the generated `startup.m` running
 - clean removal
 
+## Session 12 (2026-12-05 night): Highlight what a new calculation changed
+
+**Prompt (verbatim):**
+> i think our next edit in the code would be to help iterations. I would like to make it obvious when a new value is calculated so try to make it so new values are highlighted once something is edited
+
+**Delivered:** a change watcher in `ui/src/app.js` and a highlighter style in `ui/src/styles.css`.
+- Every result on the page is remembered by a stable key: table cells by table, row label and column; the key figures by their label; other values by position.
+- An edit starts a new "edit epoch". When the page settles, each value that differs from what was shown before the edit gets a fading highlighter mark and a "Previous: …" tooltip, and screen readers hear how many values changed.
+- Values on a tab opened later are compared with what that tab showed last time.
+- Units, number format, the load-path scrubber, the replay and picking an event start no epoch, so they never flash.
+- The finite element tool's results arrive seconds later from a background worker; old values are only confirmed as current once no tool is still reporting progress, so those results flash too.
+- Settings → Numbers → Changed values turns it off; reduced-motion users get a steady outline instead of a fade.
+
+**How I verified it:** headless Chrome runs against the built page:
+- an edit flashes exactly the values that changed. Raising Nxy flashes the Tsai–Hill, Tsai–Wu and Hashin ratios but not max stress or max strain, which depend on σ₂ in the 90° plies and do not move.
+- unit toggles, the scrubber, the replay and an unchanged tab flash nothing
+- the tube tool flashes 23 values when the station moves to x = 18 in, with their previous values
+- an FE re-solve flashes 161 values about 4 s after the edit
+- the setting stops all flashing
+- light and dark themes checked by sampling pixels from screenshots
+- pytest (188), the engine cross-validation (19,032) and the FE cross-validation (12,979) still pass
+
+**What I changed or pushed back on:**
+- A settle that ran before the re-analysis had finished was confirming the old values, so the real update did not flash. Unchanged values now wait for a closing pass.
+- Two copies of the summary cards (sidebar strip and Failure sequence tab) shared keys and flashed twice; keys now include their container.
+- I briefly blamed a Chrome repaint bug for cells that seemed not to flash. The screenshots I was looking at were stale copies under reused file names; pixel sampling of fresh captures showed the plain CSS animation works. Lesson: verify visuals with new file names or pixel data.
+
 ---
 
 ## Session 13 (2026-12-06): A mixed tape/cloth tube, with buckling in the software

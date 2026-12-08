@@ -72,6 +72,7 @@ Each phase ends with something demonstrable: a passing test suite, a report, or 
 - [x] CAD import in the app (v0.7): STL, STEP and IGES (OpenCascade WebAssembly, occt-import-js), sections shaded by R, a 3-D section view, a section .f06; STEP/IGES in the Python CLI through Node.js
 - [ ] Multi-cell and open sections; regions with different laminates (modulus-weighted section properties)
 - [x] Shell FE from PATRAN/NASTRAN decks (v0.10): .bdf reader, MITC4/MITC3 laminated shells, RBE2/RBE3, angled and distributed loads, subcases, every-ply checks, 3-D view in the app, .f06 out; Python and browser solvers cross-validated
+- [x] Changed-value highlighting for iterations: after an edit, every result that changed (tables, key figures, tool and FE results, the layup summary) flashes and keeps a "Previous: …" tooltip; tab switches show changes since last viewed; display-only actions never flash; setting to turn it off
 - [ ] Read element forces back from a NASTRAN .f06 for ply checks (for models solved in NASTRAN itself)
 - [ ] **Layer bonding graph (next):** visualize the ply drop-off (layer shortening) sequence and how laminates bond into built-up sections: I and L beams, spar caps, webs and flanges (plies running through, web plies turning into flanges, back-to-back halves, cap plies, the radius filler)
 - [ ] Layup optimizer: minimum plies for given N/M with design rules (symmetric, balanced, ≥10 % per direction, no more than 4 adjacent same-angle plies)

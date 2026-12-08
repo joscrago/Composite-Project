@@ -23,6 +23,7 @@
   --rule: #b4b9be; --rule-2: #d8dbde; --rule-3: #eceef0;
   --accent: #0f4c8a; --accent-ink: #ffffff; --accent-wash: #e4ecf5;
   --critical: #c0271d; --critical-wash: #fbe9e7; --good-ink: #2d6a2e; --warn-ink: #8a5500; --warn-wash: #fbf1de;
+  --changed: #ffdf7a; --changed-edge: #c99700; --changed-ink: #161616;   /* highlighter on values a new calculation changed */
   /* ply families and plot series: validated categorical palette, muted for print */
   --p0: #2d6fb8; --p45: #c8613a; --p90: #1c9a80; --p22: #b8841a; --p60: #b8577f; --p30: #3f8a2f; --pX: #6e5bc4;
   --plot-1: #2d6fb8; --plot-2: #c8613a; --plot-3: #1c9a80; --plot-ref: #7b8188;
@@ -48,6 +49,7 @@
   --rule: #3c4146; --rule-2: #2f3337; --rule-3: #262a2e;
   --accent: #7fb0f0; --accent-ink: #0f1720; --accent-wash: #1f2f44;
   --critical: #ff7a6b; --critical-wash: #3a1f1c; --good-ink: #8cc98e; --warn-ink: #e0a84a; --warn-wash: #33291a;
+  --changed: #5a4810; --changed-edge: #b8902a; --changed-ink: #f3f4f5;
   --p0: #5b97db; --p45: #d9784f; --p90: #35b596; --p22: #b8892c; --p60: #d27499; --p30: #62a852; --pX: #9584e0;
   --plot-1: #5b97db; --plot-2: #d9784f; --plot-3: #35b596; --plot-ref: #80868c;
   --dv-bg: #1b1e21; --dv-ink: #e6e8ea; --dv-ink-2: #a9afb5; --dv-rule: #5d6369; --dv-hl: #7fb0f0; --dv-red: #ff7a6b; --dv-fill: #1b1e21;
@@ -78,6 +80,16 @@ b, strong { font-weight: 600; }
 .num, table, .kf-value, input[type="number"], .readout { font-variant-numeric: tabular-nums lining-nums; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Changed values (iteration aid): after an edit, each result whose value changed gets a highlighter wash that fades,
+   and keeps a "Previous: …" tooltip until the next edit. The wash outranks inline styles, so shaded cells (the criteria
+   matrix) take it and dark ink while it is strong, then return to their shading. Reduced motion gets a steady outline
+   instead. Settings › Numbers › Changed values turns it off (app.js then skips the flash). */
+.cla-changed { border-radius: 2px; animation: cla-changed 2.6s ease-out 1; }
+@keyframes cla-changed {   /* animation values outrank inline styles, so shaded cells take the wash and dark ink too */
+  0%, 27% { background-color: var(--changed); color: var(--changed-ink); box-shadow: inset 0 0 0 1px var(--changed-edge); }
+  100% { background-color: transparent; box-shadow: inset 0 0 0 1px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .cla-changed { animation: none; box-shadow: inset 0 0 0 2px var(--changed-edge); } }
 a { color: var(--accent); }
 
 /* ------------------------------------------------------------------ menu bar */
@@ -342,7 +354,7 @@ input[type="range"].scrubber:focus-visible { outline: none; }
 .tbl-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule-2); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { padding: calc(4px * var(--pad) + 1px) 9px; text-align: right; border-bottom: 1px solid var(--rule-3); white-space: nowrap; }
-th { font-family: var(--cond); font-weight: 500; color: var(--ink-2); background: var(--sheet); position: sticky; top: 0; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--cond); font-weight: 500; color: var(--ink-2); background: var(--sheet); position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--rule); }
 td.l, th.l { text-align: left; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--field-off); }
@@ -465,7 +477,7 @@ tr.muted td { color: var(--ink-3); }
 #tool-fem tr.sel td { box-shadow: inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
 #tool-fem tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--accent), inset 0 1px 0 var(--accent); }
 .fe-plies { margin-top: 8px; max-height: 440px; overflow-y: auto; }
-.fe-plies thead th { position: sticky; top: 0; background: var(--sheet); }
+.fe-plies thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); }
 .cad-fig { margin: 0; border: 1px solid var(--rule-2); background: var(--sheet); padding: 6px; }
 .cad-fig svg { display: block; width: 100%; height: auto; }
 .cad-lab { font-size: 11.5px; fill: var(--ink-2); font-family: var(--sans); }
@@ -565,7 +577,7 @@ tr.muted td { color: var(--ink-3); }
   .splash-bar i { animation: none; width: 120px; }
   .splash { transition: none; }
 }
-@media print { .splash { display: none !important; } }
+@media print { .splash { display: none !important; } .cla-changed { animation: none !important; box-shadow: none !important; } }
 
 /* ply drops on the unrolled tube */
 .pm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 10px; }
@@ -4006,7 +4018,7 @@ tr.muted td { color: var(--ink-3); }
   const MAT_DEFAULT_COLORS = { A: "#2d6fb8", B: "#c8613a", C: "#1c9a80", D: "#b8841a" };
   const SET_DEFAULTS = { theme: "light", sheet: "white", density: "comfortable", text: "m", sig: "auto", notation: "auto",
     plyColor: "hatch", palette: "color", lw: "medium", grid: "on", side: "left", sidebarW: 316, sidebar: "on", strip: "on", titleblock: "on",
-    view: "section", splash: "on", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
+    view: "section", splash: "on", flash: "on", collapsed: [], matColors: Object.assign({}, MAT_DEFAULT_COLORS) };
   function loadSettings() {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}; } catch (e) { o = {}; }
@@ -4021,6 +4033,7 @@ tr.muted td { color: var(--ink-3); }
     const r = document.documentElement, d = r.dataset;
     d.theme = settings.theme; d.sheet = settings.sheet; d.density = settings.density; d.text = settings.text;
     d.lw = settings.lw; d.grid = settings.grid; d.palette = settings.palette; d.strip = settings.strip; d.titleblock = settings.titleblock;
+    d.flash = settings.flash;
     r.style.setProperty("--sidebar", Math.round(Math.min(560, Math.max(240, settings.sidebarW))) + "px");
     TAGS.forEach(t => r.style.setProperty("--m" + t, settings.matColors[t] || MAT_DEFAULT_COLORS[t]));
     const app = document.getElementById("app");
@@ -6838,7 +6851,8 @@ tr.muted td { color: var(--ink-3); }
       ["splash", "Startup screen", [["on", "Shown"], ["off", "Off"]]]]],
     ["Numbers", [
       ["sig", "Significant figures", [["auto", "Auto"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"]]],
-      ["notation", "Notation", [["auto", "Auto"], ["fixed", "Fixed"], ["sci", "Scientific"], ["eng", "Engineering"]]]]],
+      ["notation", "Notation", [["auto", "Auto"], ["fixed", "Fixed"], ["sci", "Scientific"], ["eng", "Engineering"]]],
+      ["flash", "Changed values", [["on", "Highlighted"], ["off", "Not highlighted"]]]]],
     ["Plots and drawings", [
       ["plyColor", "Ply colors", [["hatch", "Hatching only"], ["angle", "By fiber angle"], ["material", "By material"]]],
       ["palette", "Chart lines", [["color", "Color"], ["mono", "Black, dashed"]]],
@@ -6981,6 +6995,98 @@ tr.muted td { color: var(--ink-3); }
     splash.addEventListener("click", go); window.addEventListener("keydown", go, true);
   }
 
+  // ------------------------------------------------------------------ changed values: flash what a new calculation changed
+  // Every result the page shows (table cells, the key figures, the readout, tool results, the layup summary) is
+  // remembered by a stable key with the "edit epoch" it was last confirmed in. An edit (typing in an input, a select,
+  // a sidebar button) starts a new epoch; when the page settles afterwards, each value whose text differs from what was
+  // shown before that edit gets a short wash and a "Previous: …" tooltip. Values first seen after a tab switch are
+  // compared with what that tab showed the last time it was open, so switching tabs after an edit shows what changed
+  // there too. Display-only actions (units, number format, the load-path scrubber, the replay, picking an event) start
+  // no epoch, so they never flash. Settles that come before an edit's results are on screen (the app touches the page as
+  // you type and re-analyses a moment later; the FE tool keeps the old results up while its solver runs) must not
+  // confirm old values as current, so an unchanged value keeps its old epoch until the closing pass, which runs 700 ms
+  // after the last edit and waits while a tool reports progress.
+  const changed = { base: new Map(), epoch: 0, timer: null, forced: null, live: null, since: 0 };
+  const CHANGED_SEL = ["main td", "main .kf-value", "main .kf-sub", "#readout", "#readout-load", "#narrative b", "main .ev-r",
+    "main .ev-title b", "main p > b", "main li > b", "main dd", "#layup-status b", "#dt-readout"].join(",");
+  const QUIET_INPUTS = "#scrubber, #example, dialog *, .seg *";
+  const normText = el => el.textContent.replace(/\s+/g, " ").trim();
+  function changedKey(el, cache) {
+    const anchor = el.parentElement ? el.parentElement.closest("[id]") : null, aid = el.id || (anchor ? anchor.id : "page");
+    if (el.classList.contains("kf-value") || el.classList.contains("kf-sub")) {
+      const lab = el.parentElement && el.parentElement.querySelector(".kf-label");
+      return `${aid}|kf|${lab ? normText(lab) : "?"}|${el.classList.contains("kf-value") ? "value" : "sub"}`;
+    }
+    const cell = el.closest("td");
+    if (cell) {
+      const tr = cell.parentElement, table = cell.closest("table");
+      if (!cache.rows.has(tr)) {   // label every row of this table once: first-cell text, repeats told apart by order
+        const seen = new Map();
+        for (const r of table.rows) { const f = r.cells[0] ? normText(r.cells[0]) : "", c = seen.get(f) || 0; seen.set(f, c + 1); cache.rows.set(r, `${f}#${c}`); }
+        const scope = anchor || document.body;
+        cache.tables.set(table, [...scope.querySelectorAll("table")].indexOf(table));
+      }
+      return `${aid}|t${cache.tables.get(table)}|${cache.rows.get(tr)}|c${cell.cellIndex}${cell === el ? "" : "|" + el.tagName}`;
+    }
+    if (el.id) return el.id;
+    const same = anchor ? [...anchor.querySelectorAll(el.tagName)] : [];
+    return `${aid}|${el.tagName}|${same.indexOf(el)}`;
+  }
+  function changedSettle(closing) {
+    changed.timer = null;
+    const on = settings.flash !== "off", ep = changed.epoch, cache = { rows: new Map(), tables: new Map() };
+    let n = 0;
+    document.querySelectorAll(CHANGED_SEL).forEach(el => {
+      if (el.closest(".tooltip, svg, thead")) return;
+      if (el.tagName !== "TD" && el.parentElement && el.parentElement.closest("td")) return;   // the cell itself is tracked
+      const k = changedKey(el, cache), t = normText(el), prev = changed.base.get(k);
+      if (el.dataset.claWas && el.dataset.claWas !== String(ep)) { el.removeAttribute("title"); delete el.dataset.claWas; }
+      if (prev && prev.t === t && !closing) return;   // unchanged so far: keep the epoch it was confirmed in
+      if (on && prev && prev.e < ep && prev.t !== t && t) {
+        flashEl(el);
+        if (!el.hasAttribute("title") || el.dataset.claWas) { el.title = `Previous: ${prev.t}`; el.dataset.claWas = String(ep); }
+        n++;
+      }
+      changed.base.set(k, { t, e: ep });
+    });
+    if (n && changed.live) changed.live.textContent = `${n} ${n === 1 ? "value" : "values"} changed`;
+  }
+  function flashEl(el) {   // start the CSS fade (styles.css, .cla-changed) and drop the class when it is over
+    if (el.classList.contains("cla-changed")) { el.classList.remove("cla-changed"); void el.offsetWidth; }   // restart (rare)
+    el.classList.add("cla-changed");
+    clearTimeout(el._claT); el._claT = setTimeout(() => el.classList.remove("cla-changed"), 2700);
+  }
+  function changedSoon(ms = 60) { clearTimeout(changed.timer); changed.timer = setTimeout(changedSettle, ms); }
+  function changedClose() {   // confirm everything on screen as current, once no tool is still working on the edit
+    const busy = document.querySelector(".tool-progress:not(:empty), .computing");
+    if (busy && performance.now() - changed.since < 30000) { changed.forced = setTimeout(changedClose, 400); return; }
+    changedSettle(true);
+  }
+  function changedEdit() {
+    changed.epoch++; changed.since = performance.now();
+    clearTimeout(changed.forced);   // an edit that changes nothing on screen still closes its epoch
+    changed.forced = setTimeout(changedClose, 700);
+  }
+  function watchChanges() {
+    changed.live = document.createElement("div");
+    changed.live.className = "sr-only"; changed.live.setAttribute("aria-live", "polite");
+    document.body.appendChild(changed.live);
+    const onEdit = e => {
+      const t = e.target;
+      if (!t || !t.closest || t.closest(QUIET_INPUTS)) return;
+      if (t.matches("input, select, textarea")) changedEdit();
+    };
+    document.addEventListener("input", onEdit, true);
+    document.addEventListener("change", onEdit, true);
+    document.addEventListener("click", e => {   // ply buttons, remove/clear, material changes: every sidebar button edits the model
+      const b = e.target.closest && e.target.closest("button");
+      if (b && (b.closest("aside.sidebar") || b.id === "md-apply") && !b.closest(".grp-toggle, .seg")) changedEdit();
+    }, true);
+    new MutationObserver(recs => {
+      if (recs.some(r => { const n = r.target.nodeType === 1 ? r.target : r.target.parentElement; return n && !n.closest(".tooltip") && n !== changed.live; })) changedSoon();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
   function init() {
     const h = /#s=([\w-]+)/.exec(location.hash);
     if (h) { const s = upgradeState(decodeState(h[1])); if (s) state = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), s); }
@@ -6989,7 +7095,7 @@ tr.muted td { color: var(--ink-3); }
     registerServiceWorker();
     const steps = [
       ["Loading material library", () => { applySettings(); buildSidebar(); }],
-      ["Setting up the inputs", () => { renderInputs(); wire(); }],
+      ["Setting up the inputs", () => { renderInputs(); wire(); watchChanges(); }],
       ["Running the analysis", () => run()],
     ];
     if (!splashOn()) { steps.forEach(([, f]) => f()); return; }
