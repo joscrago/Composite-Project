@@ -1,5 +1,5 @@
 /* Crago's CLA service worker (written by ui/build.py; do not edit) */
-const CACHE = "crago-cla-58ed81aaa8f2", OCCT = "crago-cla-occt";
+const CACHE = "crago-cla-e2be0fff910f", OCCT = "crago-cla-occt";
 const CORE = ["./", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

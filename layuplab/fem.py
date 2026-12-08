@@ -882,14 +882,15 @@ class FEResult:
     subcases: list
 
 
-def _solve_system(K, f, spc: dict, eqs: dict, ndof: int, auto_spc: bool = True):
+def _solve_system(K, f, spc: dict, eqs: dict, ndof: int, auto_spc: bool = True, gids=None):
     from scipy.sparse import coo_matrix, identity
     from scipy.sparse.linalg import spsolve
     dep = set(eqs)
     clash = dep & set(spc)
     if clash:
         d = min(clash)
-        raise FEMError(f"Grid {d // 6} component {d % 6 + 1} is both constrained (SPC) and dependent in a rigid element")
+        g = gids[d // 6] if gids is not None else d // 6
+        raise FEMError(f"Grid {g} component {d % 6 + 1} is both constrained (SPC) and dependent in a rigid element")
     indep = [i for i in range(ndof) if i not in dep]
     col = {d: j for j, d in enumerate(indep)}
     r, c, v = [], [], []
@@ -975,7 +976,7 @@ def solve(model_or_path, criterion: str = "hashin", subcases=None, dT_uniform: f
         if not has_mech and not thermal:
             notes.append("This subcase has no loads")
         spc0 = {d: 0.0 for d in spc}
-        u_m, auto, T, indep, fixed = _solve_system(K, f_m, spc, eqs, ndof)     # mechanical (incl. enforced motion)
+        u_m, auto, T, indep, fixed = _solve_system(K, f_m, spc, eqs, ndof, gids=fm.gids)   # mechanical (incl. enforced motion)
         u_t = _solve_system(K, f_t, spc0, eqs, ndof)[0] if thermal else np.zeros(ndof)
         if auto:
             notes.append(f"{len(auto)} degrees of freedom had no stiffness and were fixed (AUTOSPC), "
