@@ -6,7 +6,7 @@ How to pick up work on Crago's CLA. It covers the priorities, the open tasks wit
 
 1. **Design project deliverables first** (due 2026-12-10). See the open items in `examples/design_project/README.md`.
 2. **Speed and the move to JavaScript.** The JavaScript engine is the main engine; Python stays as the reference that CI cross-checks against; MATLAB mirrors the design-project path. The first pass is in PR #13.
-3. **The user interface for ply-drop drawing:** a new *Functions* tab, with Stations as its first function (task A below). **Check with Josh before starting**, and again before each later phase.
+3. **The user interface for ply-drop drawing:** first a rework of the ply-solution view that emphasizes detail and the ply drops (task A0), then a new *Functions* tab, with Stations as its first function (task A below). **Check with Josh before starting**, and again before each later phase.
 4. **Cleanup of Josh's project folders** on his computer. This is last, needs Josh present, and nothing is deleted without his OK.
 
 **Working preference:** speed. Use Node and the JavaScript engine for runs and checks. Regenerate Python reference files only when a change needs them. Let CI run the full Python suite.
@@ -14,6 +14,23 @@ How to pick up work on Crago's CLA. It covers the priorities, the open tasks wit
 ## Open tasks
 
 Each task lists what is needed, the files involved, and how to know it is done.
+
+### A0. Rework the ply-solution interface (Josh, 2026-12-08: first thing next session)
+Josh is not a fan of the current ply-drop tool's look. The **detail and the ply drops themselves should be the
+emphasis**, the way the homework example we reviewed showed them. Confirm with Josh which homework he means; it is
+likely HW7 (the multi-region laminate table with ply drops between regions) or the ply-drop sequence in the Global
+Laminate Design notes.
+
+Likely direction, to confirm with him:
+- a ply-by-ply drawing in which each dropped ply's end is clearly visible (staircase or thickness view)
+- a drop table beside the drawing
+- region and border callouts on the flattened tube
+- less emphasis on the color map
+
+The report's ply-drop figures (`examples/design_project/report/fig/drops_*.png`) and the drawing sheets
+(`report/sheets.py`) show the content he approved for the deliverables.
+
+**Sketch 2–3 options for Josh before building.** This comes before, and feeds into, task A.
 
 ### A. Functions tab, with Stations first (UI; Josh's top UI request)
 - **What Josh asked for:**
