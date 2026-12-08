@@ -97,6 +97,18 @@ def cases():
               card("PLOAD2", 10, -0.8, 1, 2, 3))
     yield "every load card, LAM=SYM, offsets, mixed mesh", "max_strain", txt
 
+    # a rigid spider written with THRU (the tube's tip ring is numbered 1 + i + n_len * n_circ)
+    lines, skip = [], False
+    for ln in tube_bdf(n_circ=8, n_len=3, tip="RBE3").splitlines():
+        if ln.startswith("RBE3,"):
+            skip = True
+            continue
+        if skip and ln.startswith(","):
+            continue
+        skip = False
+        lines.append(ln)
+    yield "RBE2 with THRU", "hashin", add("\n".join(lines), card("RBE2", 90001, 100000, "123456", 25, "THRU", 32))
+
     # small and large field cards, tabs, continuation markers
     deck = """SOL 101
 CEND
