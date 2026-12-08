@@ -65,7 +65,12 @@
       const out = []; let k = i; const n = this.fields.length;
       while (k <= n) {
         const s = this.raw(k).toUpperCase();
-        if (s === "THRU") { const a = out[out.length - 1], b = this.int(k + 1); for (let g = a + 1; g <= b; g++) out.push(g); k += 2; continue; }
+        if (s === "THRU") {
+          if (!out.length) throw new FEMError(`${this.name} (line ${this.line}): 'THRU' has no starting ID`);
+          const a = out[out.length - 1], b = this.int(k + 1);
+          if (b === null || b < a) throw new FEMError(`${this.name} (line ${this.line}): invalid range ${a} THRU ${b}`);
+          for (let g = a + 1; g <= b; g++) out.push(g); k += 2; continue;
+        }
         if (s && isInt(s)) out.push(parseInt(s, 10)); else if (s) break;
         k++;
       }
@@ -180,7 +185,12 @@
       m.pointLoads.push({ sid: c.int(1), kind: n[0], gid: c.int(2), cid: 0, scale: c.real(3, 0), vec: [0, 0, 0], g12: [c.int(4), c.int(5), c.int(6), c.int(7)] });
     } else if (n === "PLOAD4") {
       const sid = c.int(1), eid = c.int(2), p1 = c.real(3, 0), ps = [0, 1, 2, 3].map(k => c.real(3 + k, p1));
-      const eids = c.str(7) === "THRU" ? Array.from({ length: c.int(8) - eid + 1 }, (_, k) => eid + k) : [eid];
+      let eids = [eid];
+      if (c.str(7) === "THRU") {
+        const e2 = c.int(8);
+        if (e2 === null || e2 < eid) throw new FEMError(`PLOAD4 (line ${c.line}): invalid range ${eid} THRU ${e2}`);
+        eids = Array.from({ length: e2 - eid + 1 }, (_, k) => eid + k);
+      }
       const nv = [c.real(10, 0), c.real(11, 0), c.real(12, 0)];
       m.pressures.push({ sid, eids, p: ps, cid: c.int(9, 0), n: nv.some(v => v) ? nv : null });
     } else if (n === "PLOAD2") { const p = c.real(2, 0); m.pressures.push({ sid: c.int(1), eids: c.intsFrom(3), p: [p, p, p, p], cid: 0, n: null }); }
@@ -199,7 +209,12 @@
       const gms = [];
       for (let k = 4; k <= c.fields.length; k++) {
         const s = c.raw(k); if (!s) continue;
-        if (s.toUpperCase() === "THRU") { const b = c.int(k + 1); for (let g = gms[gms.length - 1] + 1; g < b; g++) gms.push(g); }
+        if (s.toUpperCase() === "THRU") {
+          if (!gms.length) throw new FEMError(`RBE2 (line ${c.line}): 'THRU' has no starting grid`);
+          const b = this.int(k + 1);
+          if (b === null || b < gms[gms.length - 1]) throw new FEMError(`RBE2 (line ${c.line}): invalid range ${gms[gms.length - 1]} THRU ${b}`);
+          for (let g = gms[gms.length - 1] + 1; g < b; g++) gms.push(g);
+        }
         else if (isInt(s)) gms.push(parseInt(s, 10)); else break;
       }
       m.rbe2.push({ eid: c.int(1), gn: c.int(2), cm: comps(c.raw(3)), gms });

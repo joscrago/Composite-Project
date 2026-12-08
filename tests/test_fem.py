@@ -316,3 +316,9 @@ def test_mixed_tape_and_cloth_tube_model():
     tip = sc.disp_basic[fm.gindex[100000]]
     assert -tip[2] == pytest.approx(tr.tip_deflection / INCH, rel=0.015)
     assert math.degrees(tip[3]) == pytest.approx(tr.tip_twist_deg, rel=0.015)
+
+
+def test_descending_thru_is_rejected():
+    deck = "BEGIN BULK\nGRID,1,,0.,0.,0.\nSPC1,1,123456,10,THRU,5\nENDDATA\n"
+    m = bdf.read_bdf(deck)
+    assert any("invalid range" in w for w in m.warnings)

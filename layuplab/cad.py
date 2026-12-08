@@ -292,18 +292,24 @@ def wall_from_loops(loops2d: list, mode: str = "auto", n: int = 180):
     loops = sorted(loops2d, key=lambda p: -abs(polygon_area(p)))
     if not loops:
         raise ValueError("The cutting plane does not intersect the part")
-    if mode == "auto":
+    auto_mode = mode == "auto"
+    if auto_mode:
         mode = "solid" if len(loops) >= 2 and abs(polygon_area(loops[1])) > 0 else "surface"
     outer = loops[0] if polygon_area(loops[0]) > 0 else loops[0][::-1]
     if mode == "surface":
         mid = resample(outer, n)
-        return {"mode": "surface", "midline": mid, "thickness": None, "outer": outer, "inner": None}
+        warn = ("Single loop treated as a closed thin-walled mid-line; solid open sections "
+                "(e.g. C-channels or I-beams) are not valid for closed-cell torsion.") if auto_mode else None
+        return {"mode": "surface", "midline": mid, "thickness": None, "outer": outer, "inner": None, "warning": warn}
+    if len(loops) < 2:
+        raise ValueError("A solid wall needs an outer and an inner face: this cut has one loop (try mode='surface')")
     inner = loops[1] if polygon_area(loops[1]) > 0 else loops[1][::-1]
     ro = resample(outer, n)
     near, gap = _nearest_on_polygon(ro, inner)
     mid = 0.5 * (ro + near)
+    warn = f"Cut has {len(loops)} loops; only the 2 largest were used (single-cell approximation)." if len(loops) > 2 else None
     return {"mode": "solid", "midline": mid, "thickness": gap, "outer": outer, "inner": inner,
-            "solid_area": polygon_area(outer) - polygon_area(inner)}
+            "solid_area": polygon_area(outer) - polygon_area(inner), "warning": warn}
 
 
 # --------------------------------------------------------------------------- thin-walled section
@@ -365,8 +371,13 @@ def cantilever_loads(L: float, x: float, P: float = 0.0, T: float = 0.0, Fu: flo
 
 def section_running_loads(sec: ThinWallSection, loads: SectionLoads):
     """Nx(s) and Nxy(s) at each mid-line point of a single-cell closed section with a uniform wall."""
+    if sec.area <= 0 or abs(sec.enclosed) <= 1e-12 * sec.perimeter ** 2:
+        raise ValueError("Section has zero enclosed area or zero wall area; cannot solve thin-walled running loads")
     p = sec.points()
     I = np.array([[sec.Iuu, sec.Iuw], [sec.Iuw, sec.Iww]])
+    det = sec.Iuu * sec.Iww - sec.Iuw ** 2
+    if abs(det) <= 1e-18 * (sec.Iuu * sec.Iww + 1e-30):
+        raise ValueError("Section second moments of area are degenerate (collinear mid-line)")
     a, b = np.linalg.solve(I, [loads.Bu, loads.Bw])
     a1, b1 = np.linalg.solve(I, [loads.Vu, loads.Vw])
     sigma = loads.N / sec.area + a * p[:, 0] + b * p[:, 1]
