@@ -486,8 +486,18 @@
     const t = ed.thickness; return t * t / (t * t + TRIA_ALPHA * h * h);
   }
   function quadJ0(xy) { const [, dN0] = q4(0, 0), J0 = jac(dN0, xy); return [inv2(J0), det2(J0)]; }
-  function elementStiffness(ed) {
+  // Elements of the same shape and section have the same local stiffness (every element of a ring of the
+  // tube, every element of a regular plate), so it is computed once per shape. kcache is per model.
+  const ABD_ID = new WeakMap(); let abdNext = 1;
+  function elementStiffness(ed, kcache) {
     const n = ed.nodes.length, xy = ed.xy, ABD = ed.ABD, H = ed.H;
+    let kk = null;
+    if (kcache) {
+      let id = ABD_ID.get(ABD); if (!id) { id = abdNext++; ABD_ID.set(ABD, id); }
+      kk = id + "|" + n + "|" + (n === 3 ? ed.thickness + "|" : "") + xy.map(p => p.map(v => v.toPrecision(13)).join(",")).join(";");
+      const hit = kcache.get(kk);
+      if (hit) { ed.area = hit.area; ed.K = hit.K; if (hit.cond) ed.cond = hit.cond; return; }
+    }
     let K, area = 0;
     if (n === 4) {
       const [J0i, detJ0] = quadJ0(xy), K28 = zerosM(28, 28), Ks = zerosM(24, 24);
@@ -512,6 +522,7 @@
     const Kd = drilling(ed, DRILL * (ABD[0][0] + ABD[1][1] + ABD[2][2]) / 3);
     for (let i = 0; i < 6 * n; i++) for (let j = 0; j < 6 * n; j++) K[i][j] += Kd[i][j];
     ed.area = area; ed.K = K;
+    if (kk) kcache.set(kk, { area, K, cond: ed.cond });
   }
   function thermalLoad(ed, NT, MT) {
     const n = ed.nodes.length, sig = NT.concat(MT);
@@ -551,7 +562,7 @@
   // ------------------------------------------------------------------ model preparation
   function prepare(m) {
     const secs = buildSections(m), gids = [...m.grids.keys()].sort((a, b) => a - b), gindex = new Map(gids.map((g, i) => [g, i]));
-    const notes = [...secs.values()].flatMap(s => s.notes), els = [], cache = new Map();
+    const notes = [...secs.values()].flatMap(s => s.notes), els = [], cache = new Map(), kcache = new Map();
     for (const eid of [...m.shells.keys()].sort((a, b) => a - b)) {
       const e = m.shells.get(eid), X = e.nodes.map(g => m.grids.get(g).xb);
       let fr; try { fr = elementFrame(X); } catch (err) { throw new FEMError(`Element ${eid}: ${err.message}`); }
@@ -561,7 +572,7 @@
       const { ABD, H, lam } = cache.get(key);
       const ed = { eid, kind: e.kind, nodes: e.nodes.slice(), pid: e.pid, L: fr.L, centre: fr.c, xy: fr.xy, phi, offset, ABD, H, lam, thickness: sec.h, warp: 0 };
       if (X.length === 4) { const diag = 0.5 * (norm3(sub3(X[2], X[0])) + norm3(sub3(X[3], X[1]))); ed.warp = Math.max(...fr.xy.map(p => Math.abs(p[2]))) / diag; }
-      elementStiffness(ed); els.push(ed);
+      elementStiffness(ed, kcache); els.push(ed);
     }
     const warped = els.filter(e => e.warp > 0.05).map(e => e.eid);
     if (warped.length) notes.push(`${warped.length} CQUAD4 elements are warped more than 5% of their diagonal (e.g. ${warped.slice(0, 5).join(", ")}); flat elements are projected onto their mean plane`);
@@ -831,6 +842,7 @@
       for (const p of ps) if (mn < top[p]) top[p] = mn;
     }
     const start = new Float64Array(nf + 1); for (let j = 0; j < nf; j++) start[j + 1] = start[j] + (j - top[j] + 1);
+    const start32 = start[nf] < 2147483647 ? Int32Array.from(start) : null;   // integer offsets let the inner loop stay in integer math
     const nnz = start[nf];
     if (nnz > 1.5e8) throw new FEMError(`This model needs about ${Math.round(nnz * 8 / 1e6)} MB for the equation solver, more than the app uses; run it with the Python command line (crago-cla fem model.bdf), which uses a sparse solver`);
     const a = new Float64Array(nnz), at = (r, c) => start[c] + (r - top[c]);
@@ -847,13 +859,20 @@
     // LDL^T, column by column (Bathe's active-column solver)
     const kd = new Float64Array(nf); for (let j = 0; j < nf; j++) kd[j] = a[at(j, j)];
     const tick = Math.max(1, Math.floor(nf / 20));
+    const st = start32 || start;
     for (let j = 0; j < nf; j++) {
       if (progress && j % tick === 0) progress(j / nf);
-      const tj = top[j], sj = start[j];
+      const tj = top[j], sj = st[j], qj = sj - tj;
       for (let i = tj + 1; i < j; i++) {
-        const ti = top[i], lo = Math.max(ti, tj), si = start[i]; let s = 0;
-        for (let k = lo; k < i; k++) s += a[si + k - ti] * a[sj + k - tj];
-        a[sj + i - tj] -= s;
+        const ti = top[i], lo = ti > tj ? ti : tj, pi = st[i] - ti;
+        // dot product of the active parts of columns i and j, four accumulators
+        let s0 = 0, s1 = 0, s2 = 0, s3 = 0, k = lo;
+        for (const k4 = i - 3; k < k4; k += 4) {
+          s0 += a[pi + k] * a[qj + k]; s1 += a[pi + k + 1] * a[qj + k + 1];
+          s2 += a[pi + k + 2] * a[qj + k + 2]; s3 += a[pi + k + 3] * a[qj + k + 3];
+        }
+        for (; k < i; k++) s0 += a[pi + k] * a[qj + k];
+        a[qj + i] -= (s0 + s1) + (s2 + s3);
       }
       let dj = a[sj + j - tj];
       for (let i = tj; i < j; i++) { const g = a[sj + i - tj], l = g / a[at(i, i)]; dj -= l * g; a[sj + i - tj] = l; }
@@ -934,6 +953,7 @@
 
   // ------------------------------------------------------------------ recovery and ply checks
   const FE_LOC = ["bottom", "mid", "top"], NO_DAMAGE = new Set();
+  const W0 = new Float64Array(6), W1 = new Float64Array(6), SF = [0, 0, 0], EF = [0, 0, 0];
   function recover(fm, um, ut, dTel, thRes, crit, f12, ha, dTres, progress) {
     const out = [], tick = Math.max(1, Math.floor(fm.elements.length / 20));
     for (const ed of fm.elements) {
@@ -954,25 +974,27 @@
       const e_ = ed.offset, mid = fr => [fr.slice(0, 3), [0, 1, 2].map(i => fr[3 + i] - e_ * fr[i])];
       const [Nm, Mm] = mid(fmech), [Nt, Mt] = mid(fth);
       if (sec.kind === "PSHELL") { pshellCheck(er, sec, Nm, Mm, Nt, Mt, dT); continue; }
-      const r0 = LL.solve(ed.lam, Nt, Mt, dT + dTres, 0), r1 = LL.solve(ed.lam, Nm, Mm, 0, 0);   // linear: the free-laminate residual adds on
-      r0.plies.forEach((p0, i) => {
-        const p1 = r1.plies[i], s = [0, 1, 2].map(c => p0.stress_12[1][c] + p1.stress_12[1][c]), pl = { ply: i + 1, angle: sec.plies[i][2], mid: sec.plies[i][3], s, R: Infinity, mode: "", loc: "" };
+      // CLT is linear, so the residual (thermal) and mechanical ply states are weighted sums of the laminate's unit
+      // responses (cached per laminate) instead of a full solve per element
+      const U = LL.laminateUnits(ed.lam), c0 = [Nt[0], Nt[1], Nt[2], Mt[0], Mt[1], Mt[2], dT + dTres], c1 = [Nm[0], Nm[1], Nm[2], Mm[0], Mm[1], Mm[2], 0];
+      for (let i = 0; i < U.np; i++) {
+        LL.unitCombine(U, c0, i, 1, W0); LL.unitCombine(U, c1, i, 1, W1);
+        const s = [W0[0] + W1[0], W0[1] + W1[1], W0[2] + W1[2]], pl = { ply: i + 1, angle: sec.plies[i][2], mid: sec.plies[i][3], s, R: Infinity, mode: "", loc: "" };
         er.plies.push(pl);
-        if (!sec.have[i]) return;
+        if (!sec.have[i]) continue;
         // the first failure through a ply's thickness is at its top or bottom face (the criteria are convex in z)
         const mat = sec.plies[i][0];
         for (const j of [0, 2]) {
-          const s1 = p1.stress_12[j], ratio = Math.max(Math.abs(s1[0]) / Math.min(mat.Xt, mat.Xc), Math.abs(s1[1]) / Math.min(mat.Yt, mat.Yc), Math.abs(s1[2]) / mat.S);
+          LL.unitCombine(U, c0, i, j, W0); LL.unitCombine(U, c1, i, j, W1);
+          const s0 = W0.subarray(0, 3), e0 = W0.subarray(3), s1 = W1.subarray(0, 3), e1 = W1.subarray(3);
+          const ratio = Math.max(Math.abs(s1[0]) / Math.min(mat.Xt, mat.Xc), Math.abs(s1[1]) / Math.min(mat.Yt, mat.Yc), Math.abs(s1[2]) / mat.S);
           let R;
-          if (!(ratio > 0)) R = LL.failureIndex(crit, p0.stress_12[j], p0.strain_12[j], mat, NO_DAMAGE, f12, ha) >= 1 ? 0 : Infinity;
-          else R = LL.fastStrengthRatio(crit, p0.stress_12[j], s1, p0.strain_12[j], p1.strain_12[j], mat, f12, ha, 1e4 / ratio);   // same cap as the layup screen
-          if (R < pl.R) { pl.R = R; pl.loc = FE_LOC[j]; }
+          if (!(ratio > 0)) R = LL.failureIndex(crit, Array.from(s0), Array.from(e0), mat, NO_DAMAGE, f12, ha) >= 1 ? 0 : Infinity;
+          else R = LL.fastStrengthRatio(crit, s0, s1, e0, e1, mat, f12, ha, 1e4 / ratio);   // same cap as the layup screen
+          if (R < pl.R) { pl.R = R; pl.loc = FE_LOC[j]; if (isFinite(R)) { for (let c = 0; c < 3; c++) { SF[c] = s0[c] + R * s1[c]; EF[c] = e0[c] + R * e1[c]; } } }
         }
-        if (isFinite(pl.R)) {
-          const j = pl.loc === "bottom" ? 0 : 2, sf = p0.stress_12[j].map((v, c) => v + pl.R * p1.stress_12[j][c]), ef = p0.strain_12[j].map((v, c) => v + pl.R * p1.strain_12[j][c]);
-          pl.mode = LL.governingMode(crit, sf, ef, mat, NO_DAMAGE, f12, ha);
-        }
-      });
+        if (isFinite(pl.R)) pl.mode = LL.governingMode(crit, SF.slice(), EF.slice(), mat, NO_DAMAGE, f12, ha);
+      }
       let best = null; for (const p of er.plies) if (!best || p.R < best.R) best = p;
       if (best && isFinite(best.R)) Object.assign(er, { R: best.R, mode: best.mode, ply: best.ply, location: best.loc });
       else if (!sec.have.some(Boolean)) er.note = "no strengths in the material cards";
