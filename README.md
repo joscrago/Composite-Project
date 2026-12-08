@@ -16,7 +16,7 @@ Give it a stacking sequence in standard notation (`[0/±45/90]s`, `[2(45,0,-45),
 * an HTML report with plots, plus JSON output
 * the **shorthand** of any expanded ply list and its **laminate family** (0/±45/90 percentages)
 * **tools** for the rest of the coursework: micromechanics (rule of mixtures, inverse rule of mixtures, Halpin–Tsai, with a fiber-volume sensitivity), [Q̄] at any angle with orientation errors, the stacking order that maximizes or minimizes a bending stiffness, and the lightest layup that carries a load
-* a **thin-walled tube check** for the design project: running loads from torque, axial load and a tip load around the circumference of a cantilevered tube, first-ply failure at every station, the critical point, section stiffness, tip deflection and twist, and the thinnest wall that carries the loads
+* a **thin-walled tube check** for the design project: running loads from torque, axial load and a tip load around the circumference of a cantilevered tube, first-ply failure at every station, the critical point, section stiffness, tip deflection and twist, **buckling** (orthotropic Donnell axial buckling, NASA SP-8007 knockdowns and torsion formula), the interlaminar shear a rigid root clamp drives, and the thinnest wall that carries the loads. Tape and cloth plies mix in the wall like everywhere else (`--mat C="as4 cloth"`)
 * a **NASTRAN/PATRAN-style `.f06`** for a laminate or for every station of the tube: bulk data echo (MAT8, PCOMP), the equivalent PSHELL/MAT2, element forces, layered-composite stresses and strains, failure indices and strength ratios
 * a **results workbook** (Excel) and a **MATLAB/Octave script** holding ABD, its inverse, Q, Q̄, ply z-coordinates, ply stresses and strains, failure results and the stiffness after every failure event, all in one consistent unit set
 * a **material library** of 16 tapes and fabrics (the course AS4/3501-6 tape at −65 °F, RT and 250 °F dry, and the cloth, plus common carbon, glass and aramid systems), and your own materials entered by hand or loaded from JSON files
@@ -62,7 +62,7 @@ The Example menu has the course homework problems ready to open: the `[0/±45/±
 
 **Results workbook.** Export → *Results workbook (Excel)* writes nine sheets: Summary, Plies (t and z), Materials, Q and Qbar, ABD (with named ranges `A_matrix`, `B_matrix`, `D_matrix`, `ABD`, `abd`), Constants, Response (top/mid/bottom of every ply, applied and residual), Failure, and Progressive ([A], [B], [D] after each event). Every number is full double precision in one consistent unit set (SI: N, mm, MPa, °C; US: lbf, in, psi, °F), so `A = ΣQ̄·t` and `{ε⁰; κ} = [abd]{N; M}` hold without unit conversion. *MATLAB / Octave script* writes the same values into a struct named `cls`.
 
-Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 19,032 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, the tube, and the CAD pipeline (`ui/src/cad.js`). Rebuild after editing `ui/src/` with `python ui/build.py`.
+Other features: SI/US units, a "Copy link" that encodes the whole analysis in the URL, and export to Excel, MATLAB, JSON, CSV or a printed/PDF report. The browser engine (`ui/src/engine.js`) is a dependency-free port of the Python package, and `ui/src/xlsx.js` writes the workbook without any library. The engine is cross-validated against Python by `ui/tests/validate_engine.js`: 19,556 checks over 13 analysis cases (three of them mixed tape/cloth), every library material, every progressive-failure event, the notation, micromechanics, stacking-order and lightest-layup tools, the tube (with buckling and the root edge, three tubes of them tape/cloth), and the CAD pipeline (`ui/src/cad.js`). Rebuild after editing `ui/src/` with `python ui/build.py`.
 
 ### Python package and CLI
 
@@ -86,9 +86,15 @@ crago-cla lightest -m "as4 tape" --Nx 100 --Ny -50 --Mx 25 -c max_strain --units
 # design project tube: 8 in OD x 36 in, T = 275,000 in-lb, P = 65,000 lb, V = 8,000 lb at the tip
 crago-cla tube "[±45/0_4/90/0_2/±45/0_2]s" -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain
 crago-cla tube -m "as4 tape" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US -c max_strain --lightest --rule10
+# a tape/cloth wall: 0° tape, cloth tagged @C at 0/90 and at ±45
+crago-cla tube "[0_4@C/45@C/0/45@C/0_4/45@C/0_2]s" -m "as4 tape" --mat C="as4 cloth" --OD 8 --L 36 --T 275000 --P 65000 --V 8000 --units US --dT -280
 ```
 
-**Tube model.** Mid-surface radius R = OD/2 − h/2; bending moment M(x) = V(L − x); Nx(θ) = P/2πR + M cos θ/πR²; Nxy(θ) = T/2πR² + V sin θ/πR; Ny = 0. θ is measured from the top (the tension side for a downward tip load), laminate x is the tube axis and ply 1 is the outer surface. EA = Ex·h·2πR, EI = Ex·h·πR³, GJ = Gxy·h·2πR³, tip deflection V L³/3EI + V L/(Gxy·h·πR), tip twist T L/GJ. Shell buckling, fixture effects and non-circular sections are not included yet.
+**Tube model.** Mid-surface radius R = OD/2 − h/2; bending moment M(x) = V(L − x); Nx(θ) = P/2πR + M cos θ/πR²; Nxy(θ) = T/2πR² + V sin θ/πR; Ny = 0. θ is measured from the top (the tension side for a downward tip load), laminate x is the tube axis and ply 1 is the outer surface. EA = Ex·h·2πR, EI = Ex·h·πR³, GJ = Gxy·h·2πR³, tip deflection V L³/3EI + V L/(Gxy·h·πR), tip twist T L/GJ.
+
+**Tube buckling** (hand method, B = 0 and D16 = D26 = 0 assumed). Axial: the orthotropic Donnell load Ncr = min over m, n of [D11α⁴ + 2(D12 + 2D66)α²β² + D22β⁴ + α⁴/(R²(a22α⁴ + (2a12 + a66)α²β² + a11β⁴))]/α² with α = mπ/L, β = n/R and a = A⁻¹. NASA SP-8007 knockdowns: φ = √(R/t_eq)/29.8 with t_eq = (D11D22/A11A22)^¼, γ = 1 − 0.901(1 − e^−φ) for axial load and 1 − 0.731(1 − e^−φ) for bending. Torsion: SP-8007's moderate-length formula T_cr = 21.75 D22^⅝ (1/a11)^⅜ R^5/4 / L^½ with γ = 0.67. Interaction R_c + R_s² = 1; the reported load factor λ solves λR_c + (λR_s)² = 1, once with the largest shear (the side of the tube, conservative) and once with the torsion-only shear at the compression point. Check the knockdowns against the class's method.
+
+**Root edge.** A rigid clamp holds the wall's radius while the wall away from it changes radius by w∞ = εy R. Over a length π/β, with β⁴ = 1/(4R²D11a22), this bends the wall with Mx(0) = 2β²D11|w∞| and Qx(0) = 4β³D11|w∞|. Qx drives the interlaminar shear τxz (course notes), checked against S13 = S12 of each ply. Fixture flexibility and non-circular sections are not included.
 
 **Lightest-layup search.** Every symmetric layup (optionally balanced, optionally with a 0° or 90° mid-plane ply, optionally meeting the 10% rule) is enumerated in order of ply count until one reaches the required first-ply failure factor. With no moments the stacking order cannot change R, so only ply counts per angle are searched; with no shear or twist load, mirror-image layups are evaluated once. The browser screens candidates with an exact closed-form first-failure solver (each failure index is a polynomial of degree ≤ 2 in the load factor between sign changes) and confirms the winners with the standard solver, so the R shown matches the analysis tabs.
 
@@ -156,6 +162,27 @@ addpath(fullfile(repo.WorkingFolder, "matlab")); cla_install
 
 From then on MATLAB pulls the latest version each time it starts and prints a line when something new arrived. `cla_update` updates on demand, `cla_app` opens the app from your copy, and `cla_install(Remove=true)` undoes the setup. Local edits inside the repository are never overwritten: the update is skipped and the files are listed. See [matlab/README.md](matlab/README.md).
 
+## Ply drops on the flattened tube
+
+The **Ply drops on the flattened tube** tool (Tools tab, after the tube check) draws the tube as a flat rectangle,
+x along the length and θ around, over the strength map of the chosen load case and criterion. Each ply that does
+not cover the whole tube is a rectangle you can drag; R, buckling and weight update as you edit. The same model is
+in Python (`layuplab/plymap.py`) and on the command line:
+
+```bash
+python -m layuplab.cli plymap examples/design_project/plymap_c30.json --case all
+```
+
+- **Running loads:** thin-walled beam theory with a wall that varies around and along the tube (axial stiffness
+  `k = 1/a11` of each local laminate, Bredt torsion, transverse shear flow), so stiff regions attract load.
+- **Buckling:** each station read two ways, the wall averaged around the tube (design value) and the weakest local
+  wall as a uniform tube (lower bound).
+- **Weight:** each ply's area at its own radius.
+- **Design files:** `examples/design_project/plymap_*.json` hold the design-project ply solutions (torsion, axial,
+  bending with drops, combined 30-ply and 36-ply walls, with and without drops).
+- **MATLAB:** `matlab/design_project/` reproduces the tool from the equations (`design_project_main.m`); it agrees
+  with the app to about 1e-7 in R and 1e-10 in buckling, stiffness and weight.
+
 ## Shell finite elements from PATRAN or NASTRAN
 
 Mesh a part in PATRAN, Femap, HyperMesh or Simcenter, export the NASTRAN bulk data (`.bdf`, `.dat`, `.nas`), and Crago's CLA solves it with its own laminated shell elements and checks every ply.
@@ -199,7 +226,7 @@ crago-cla fem tube.bdf --write-tube --n-circ 36 --n-len 24        # write the de
 | 14 | Free-edge indicator | Sign and relative size of interlaminar σz at each interface from the moment of the CLT σy (or σx) above it (Pagano–Pipes) | `clt.py` |
 | 15 | Envelopes | FPF and ultimate envelopes in N<sub>x</sub>–N<sub>y</sub>, with and without residual stress | `analysis.py` |
 | 15a | CAD sections | STL read, beam-axis detection, plane slicing into loops, wall mid-line and thickness, thin-walled section properties, general closed-section running loads and wall checks | `cad.py` |
-| 15b | Thin-walled tube | Running loads around a cantilevered circular tube from T, P and a tip load; first-ply failure at every station; section stiffness, tip deflection and twist | `tube.py` |
+| 15b | Thin-walled tube | Running loads around a cantilevered circular tube from T, P and a tip load; first-ply failure at every station; section stiffness, tip deflection and twist; Donnell/SP-8007 buckling; rigid-clamp edge shear and interlaminar shear | `tube.py` |
 | 16 | Design searches | Best stacking order for one D term (exhaustive over distinct orders, kept symmetric); lightest symmetric layup that carries a load case (exhaustive by ply count, 10% rule and balance optional) | `design.py` |
 | 17 | Reporting | Console summary, self-contained HTML (inline SVG plots), JSON; in the app, an Excel workbook and a MATLAB script | `report.py`, `ui/src/xlsx.js` |
 
@@ -211,6 +238,7 @@ crago-cla fem tube.bdf --write-tube --n-circ 36 --n-len 24        # write the de
 * Laminate in-plane constants come from [A]⁻¹ and flexural constants from [D]⁻¹, so B is treated as zero, as in the course notes. Laminate CTE and the cure warping curvature use the full [ABD]⁻¹.
 * ΔT = service temperature − stress-free temperature. Cooling from a 177 °C cure to 21 °C gives ΔT = −156 °C.
 * Hashin matrix compression uses S<sub>T</sub> = Y<sub>c</sub>/2 unless `S23` is given. The fiber-tension shear term is off by default (Hashin–Rotem form). Set `Settings.hashin_alpha = 1` for the original 1980 form.
+* Hashin on woven fabric checks warp and fill alike, because both are fiber directions (Matzenmiller, Lubliner and Taylor's fabric form, as in LS-DYNA MAT_058): tension (σ/X<sub>t</sub>)² + (τ₁₂/S)² ≥ 1, compression (σ/X<sub>c</sub>)² ≥ 1. A balanced cloth therefore gives the same R whichever way a shear load acts. In a shell model, a MAT8 with the same stiffness and strengths in both directions is read as fabric.
 
 ## Python API
 
@@ -279,10 +307,10 @@ These are typical published values for teaching and preliminary design. They are
 * Material records convert exactly from the project sheet's US units and round-trip through JSON in both unit systems. The mixed tape/cloth A matrix equals the ply-by-ply sum, the sheet strain allowables (not strength ÷ modulus) drive max strain, and fabric plies report warp and fill modes.
 * Homework regression tests (`tests/test_homework.py`): course notation forms; the shorthand answers to the notation problems; laminate families; micromechanics against hand calculations; the −65 °F / RT / 250 °F sheet values; Q̄(45°) and ply CTE closed forms; orientation-error symmetry; 0₄ and 90₄ constants; the D66-maximizing order checked against brute force over all 720 orders; and the lightest layup for the combined-load problem, with every smaller ply count shown to fail.
 * CAD import: binary and ASCII STL read identically; a tube rotated 30° in the CAD frame gives the right axis, wall thickness (1e-4), I and J (faceting error < 0.1%); the general section solver reproduces the tube formulas; box sections match closed-form I, J, Bredt torsion and web shear flow; open meshes are detected. A true-cylinder STEP tube written in inches (`ui/tests/make_step.py`) comes back in millimetres with the right wall, I within 0.2% and R within 0.5% of the tube formulas.
-* Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check.
-* The browser engine matches Python to within 1e-7 or better in all 19,013 cross-validation checks (tube stations, the tube's thinnest-wall search, and the CAD pipeline from STL bytes to mid-lines, section properties, running loads and R at every point of four test parts included). With occt-import-js installed, 19 more checks read the STEP test parts. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
+* Tube running loads integrate back to the applied axial force, bending moment, torque and transverse shear; section-stiffness and tip formulas; the thinnest-wall search over many stations matches a station-by-station check. Buckling reproduces the design-project hand numbers (λ = 1.431 and 1.722 for the 36-ply candidate) and the isotropic classical load E t²/(R√(3(1 − ν²))); the root-edge check reproduces the hand Qx(0) = 350 lb/in and 1.5 Qx/h for an isotropic wall. A tape/cloth tube gives the same R for either torque direction.
+* The browser engine matches Python to within 1e-7 or better in all 19,556 cross-validation checks (tube stations with buckling and the root edge, the tube's thinnest-wall search, and the CAD pipeline from STL bytes to mid-lines, section properties, running loads and R at every point of four test parts included). With occt-import-js installed, 19 more checks read the STEP test parts. Its fast first-failure screen agrees with the standard solver to 1.3e-7 (the standard solver's own precision) on 20,000 random laminates, loads and criteria.
 * Shell FE: a membrane patch test on distorted quads gives exact constant strain; a cantilever and simply supported isotropic and cross-ply plates match beam and Navier solutions; thin plates do not lock; the Scordelis–Lo roof comes within 1.5% (quads) and 1.2% (triangles) of 0.3024 at 16 × 16; the design tube's running loads, tip deflection and twist match thin-wall beam theory within 1%, and an element's R equals the CLT R of its own resultants; RBE2 against RBE3, angled loads, CD systems, MCID against THETA, enforced motion, gravity with load combinations, free and restrained thermal states, the cure residual, PSHELL von Mises, and the card formats.
-* The browser FE matches Python on 20 decks covering every card and option (12,979 checks: displacements to 1e-7, forces to 1e-6, R to 2e-6, the same critical ply, face and mode).
+* The browser FE matches Python on 21 decks covering every card and option, one of them a tape/cloth tube (13,935 checks: displacements to 1e-7, forces to 1e-6, R to 2e-6, the same critical ply, face and mode).
 * The exported workbook reproduces the Python A and D matrices exactly, [ABD]·[abd] = I to 4e-16, and A = ΣQ̄·t from its own Q̄ and t columns to 2e-16.
 
 `examples/angle_survey.py` runs every ply family (0, 90, ±22.5, ±30, ±45, ±60) and the mixed layups. See `examples/angle_survey_output.md`.

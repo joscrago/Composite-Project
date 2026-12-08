@@ -317,7 +317,13 @@
   function laminaFromMat8(mt, t) {
     const have = [mt.Xt, mt.Xc, mt.Yt, mt.Yc, mt.S].every(v => v !== null && v !== 0);
     return [{ name: `MAT8 ${mt.mid}`, E1: mt.E1, E2: mt.E2, G12: mt.G12 || mt.E2 / 2, nu12: mt.nu12, Xt: mt.Xt || INF, Xc: mt.Xc || INF, Yt: mt.Yt || INF, Yc: mt.Yc || INF, S: mt.S || INF,
-              alpha1: mt.a1, alpha2: mt.a2, beta1: 0, beta2: 0, t_ply: t, form: "UD" }, have];
+              alpha1: mt.a1, alpha2: mt.a2, beta1: 0, beta2: 0, t_ply: t, form: balancedMat8(mt) ? "fabric" : "UD" }, have];
+  }
+  // a MAT8 with the same stiffness and strengths in directions 1 and 2 is read as a balanced woven fabric (MAT8 has no
+  // fabric flag), so Hashin checks warp and fill alike (fem.py _balanced)
+  function balancedMat8(mt) {
+    const same = (a, b) => a !== null && b !== null && a !== undefined && b !== undefined && Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
+    return !!mt.Xt && same(mt.E1, mt.E2) && same(mt.Xt, mt.Yt) && same(mt.Xc, mt.Yc);
   }
   function laminaFromMat1(mt, t) {
     const st = mt.St || INF, sc = mt.Sc || mt.St || INF, ss = mt.Ss || (mt.St ? mt.St / Math.sqrt(3) : INF);

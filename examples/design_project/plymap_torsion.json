@@ -1,0 +1,20 @@
+{
+ "name": "Torsion-only wall",
+ "units": "US",
+ "layup": "[0@B/0@B/0@B/0@B/45@B/0@B/45@B/0/45@B/0/0]s",
+ "material": "AS4/3501-6 tape (AE project)",
+ "materials": {
+  "B": "AS4/3501-6 cloth (AE project)"
+ },
+ "OD": 8,
+ "L": 36,
+ "loads": {
+  "T": 275000.0,
+  "P": 65000.0,
+  "V": 8000.0
+ },
+ "dT": -280.0,
+ "criterion": "hashin",
+ "mirror": true,
+ "plies": []
+}
